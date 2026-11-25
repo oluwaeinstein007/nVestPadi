@@ -118,6 +118,21 @@ export class DisclosureRepository {
 		return rows.map(toDisclosure);
 	}
 
+	/** Scanned filings of listed companies an AI model hasn't transcribed yet, newest first. */
+	async untranscribedScans(exchange: Exchange, limit: number): Promise<Disclosure[]> {
+		const rows = await this.db.all(
+			`SELECT * FROM disclosures
+			 WHERE exchange = ? AND scanned = 1 AND transcribed_at IS NULL AND symbol IS NOT NULL
+			 ORDER BY published_at DESC LIMIT ?`,
+			[exchange, limit],
+		);
+		return rows.map(toDisclosure);
+	}
+
+	async markTranscribed(id: number): Promise<void> {
+		await this.db.run("UPDATE disclosures SET transcribed_at = ? WHERE id = ?", [timestamp(), id]);
+	}
+
 	async markChecked(id: number, scanned: boolean): Promise<void> {
 		await this.db.run("UPDATE disclosures SET dividend_checked_at = ?, scanned = ? WHERE id = ?", [
 			timestamp(),

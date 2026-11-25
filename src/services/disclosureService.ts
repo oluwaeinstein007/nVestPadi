@@ -10,8 +10,10 @@
  * - full-year and half-year results (first pages only), where a board proposes a dividend before the AGM notice
  *   gives its dates. These are recorded without dates and give way to the dated notice when it arrives.
  *
- * Scanned notices have no text; when an AI provider is configured, the model transcribes them and the same parser
- * reads the transcript. Everything else is marked checked without downloading anything.
+ * Scanned notices have no text. When an AI provider is configured, a separate pass has the model transcribe them
+ * and the same parser reads the transcript; scans stay queued until that succeeds (including ones found before AI
+ * was set up), and the pass pauses for a few hours after a model error (e.g. a spending cap) instead of retrying.
+ * Everything else is marked checked without downloading anything.
  */
 import type { AIProvider } from "../ai/provider.js";
 import { AppError, FeatureUnavailableError, NotFoundError } from "../lib/errors.js";
@@ -81,6 +83,9 @@ const MAX_READS = 80;
 const MAX_TRANSCRIPTIONS = 20;
 /** Longer scans aren't dividend notices worth a model call. */
 const MAX_SCAN_PAGES = 6;
+/** After a model error (e.g. a spending cap), wait this long before trying again. */
+const PAUSE_MS = 6 * 3600_000;
+const PAUSE_KEY = "ngx-filings:transcription-paused-until";
 /** NGX re-publishes corrected filings with a new time; look back a little to catch them. */
 const OVERLAP_MS = 2 * 86_400_000;
 const ISSUER_TTL_MS = 12 * 3600_000;
@@ -124,12 +129,18 @@ export class DisclosureService {
 		);
 		await this.db.disclosures.assignSymbols("NGX", symbols);
 		const read = await this.readFilings();
-		return { fetched: filings.length, ...read };
+		const scans = await this.transcribeScans(now);
+		return {
+			fetched: filings.length,
+			...read,
+			transcribed: scans.transcribed,
+			dividendsFound: read.dividendsFound + scans.dividendsFound,
+		};
 	}
 
 	/** Read pending filings that can carry a dividend (bounded per run); mark the rest checked. */
-	private async readFilings(): Promise<Omit<DisclosureSyncResult, "fetched">> {
-		const out = { noticesRead: 0, dividendsFound: 0, scanned: 0, transcribed: 0 };
+	private async readFilings(): Promise<Omit<DisclosureSyncResult, "fetched" | "transcribed">> {
+		const out = { noticesRead: 0, dividendsFound: 0, scanned: 0 };
 		for (const d of await this.db.disclosures.unchecked("NGX", 3000)) {
 			const reader = dividendReader(d);
 			if (!reader) {
@@ -146,22 +157,39 @@ export class DisclosureService {
 				logger.warn("couldn't read NGX filing", { id: d.id, error: errorMessage(err) });
 				continue;
 			}
-			let text = filing.text;
-			const isScan = text.length < 50;
-			if (isScan) {
-				out.scanned++;
-				const worthIt = reader.mode !== "results" && filing.pages <= MAX_SCAN_PAGES;
-				if (this.ai && worthIt && out.transcribed < MAX_TRANSCRIPTIONS) {
-					try {
-						text = await this.ai.readPdf(filing.pdf, TRANSCRIBE);
-						out.transcribed++;
-					} catch (err) {
-						logger.warn("couldn't transcribe scanned NGX filing", { id: d.id, error: errorMessage(err) });
-					}
+			const isScan = filing.text.length < 50;
+			if (isScan) out.scanned++;
+			else if (await this.saveDividend(d, reader, filing.text)) out.dividendsFound++;
+			// A long scan (a results document) isn't worth a model call, so it isn't queued for transcription.
+			await this.db.disclosures.markChecked(
+				d.id,
+				isScan && reader.mode !== "results" && filing.pages <= MAX_SCAN_PAGES,
+			);
+		}
+		return out;
+	}
+
+	/** Have the model transcribe queued scans and read them for dividends. */
+	private async transcribeScans(now: Date): Promise<{ transcribed: number; dividendsFound: number }> {
+		const out = { transcribed: 0, dividendsFound: 0 };
+		if (!this.ai) return out;
+		const paused = await this.db.jobs.get(PAUSE_KEY);
+		if (paused && paused > now.toISOString()) return out;
+		for (const d of await this.db.disclosures.untranscribedScans("NGX", MAX_TRANSCRIPTIONS)) {
+			const reader = dividendReader(d);
+			try {
+				const filing = await this.fetch.filing(d.url, 1);
+				if (reader && filing.pages <= MAX_SCAN_PAGES) {
+					const text = await this.ai.readPdf(filing.pdf, TRANSCRIBE);
+					if (await this.saveDividend(d, reader, text)) out.dividendsFound++;
 				}
+				await this.db.disclosures.markTranscribed(d.id);
+				out.transcribed++;
+			} catch (err) {
+				await this.db.jobs.set(PAUSE_KEY, new Date(now.getTime() + PAUSE_MS).toISOString());
+				logger.warn("pausing transcription of scanned NGX filings", { id: d.id, error: errorMessage(err) });
+				break;
 			}
-			if (await this.saveDividend(d, reader, text)) out.dividendsFound++;
-			await this.db.disclosures.markChecked(d.id, isScan);
 		}
 		return out;
 	}

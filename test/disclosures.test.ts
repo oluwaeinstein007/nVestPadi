@@ -271,6 +271,26 @@ describe("filings sync", () => {
 		await db.close();
 	});
 
+	it("queues scans when the model fails, pauses, and transcribes them on a later sync", async () => {
+		const db = await memoryDb();
+		const ai = stubAI({ pdf: UNILEVER.replace("Unilever", "GTCO") });
+		const failing = { ...ai, readPdf: async () => Promise.reject(new Error("429: spending cap")) };
+		const t0 = new Date("2026-11-25T00:00:00Z");
+		const first = await new DisclosureService(db, failing, noMeter, fetchers).sync(t0);
+		assert.equal(first.transcribed, 0);
+		assert.equal((await db.disclosures.untranscribedScans("NGX", 10)).length, 1, "still queued");
+		// Paused: even a working model isn't called within the next few hours…
+		const service = new DisclosureService(db, ai, noMeter, fetchers);
+		assert.equal((await service.sync(new Date(t0.getTime() + 3600_000))).transcribed, 0);
+		assert.equal(ai.calls.pdf, 0);
+		// …and after that, the queued scan is transcribed and read.
+		const later = await service.sync(new Date(t0.getTime() + 7 * 3600_000));
+		assert.equal(later.transcribed, 1);
+		assert.equal(later.dividendsFound, 1);
+		assert.equal((await db.disclosures.untranscribedScans("NGX", 10)).length, 0);
+		await db.close();
+	});
+
 	it("keeps equal quarterly dividends apart but merges amended dates", async () => {
 		const db = await memoryDb();
 		const d = (id: number, q: string, at: string) => ({
