@@ -89,7 +89,8 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 | 💰 **Dividends (NGX)** | A dividend calendar with buy-by, qualification and payment dates, each payout's yield, every company's payout history and trailing 12-month yield, read from companies' own dividend notices to NGX. On the dashboard and stock panel, `nvest dividends [SYMBOL]` and `/dividends` |
 | 📄 **Company filings (NGX)** | Every NGX filing (results, corporate actions, directors' dealings, board and AGM notices) per company with its PDF, plus a one-click AI summary of what changed (cached and shared; generating one counts as an AI question). `nvest filings SYMBOL` |
 | 📏 **Position sizing** | "How much should I buy?": units sized so hitting the stop loses a chosen share of your capital (default 1%), fees included, capped at 25% of capital per position, with warnings when a stock trades too thinly to exit at the stop. Uses the BUY signal's stop and target or your own. In the stock drawer, `nvest size` and `/size` |
-| 🔔 **Alerts** | `above`, `below`, `change-above`, `change-below`, `rsi-above`, `rsi-below`, `volume-spike`, `signal-buy`, `signal-sell` (threshold = minimum past success rate); one digest per user per sync; re-arm after firing |
+| ⏪ **Hindsight** | What the best single buy-then-sell and the worst fall were over 3, 6 and 12 months, per stock and across a market (*Best trades & drawdowns*); a chart overlay of the best trade and the cheapest close so far; a "what did I miss?" check of the price you paid against the best trade (after costs); each position's cost against the year's range and the portfolio's own drawdown; and a step-through of how the best trade is found in one pass. The best trade is a ceiling seen afterwards, never a strategy, and a sell always has to come after its buy ([`src/analysis/hindsight.ts`](src/analysis/hindsight.ts)) |
+| 🔔 **Alerts** | `above`, `below`, `change-above`, `change-below`, `rsi-above`, `rsi-below`, `volume-spike`, `new-low` / `new-high` (threshold = sessions, e.g. 60), `signal-buy`, `signal-sell` (threshold = minimum past success rate); one digest per user per sync; re-arm after firing |
 | 🤖 **Telegram & Discord bots** | `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/size`, `/record`, `/ask` for everyone; `/watchlist`, `/portfolio`, `/alerts`, `/digest` in a linked Telegram DM |
 | 📰 **Daily digests** | Market wrap-ups to a Telegram channel and Discord webhook; personal digests built only from each user's own data |
 | 💬 **Ask AI** | Answers grounded in live reports, market breadth and the research library, with numbered citations |
@@ -282,6 +283,8 @@ curl -H "Authorization: Bearer nvp_…" https://app.yourdomain.com/api/watchlist
 | GET | `/api/market` · `/api/screen` · `/api/securities` · `/api/securities/:exchange/:symbol` | user | Market data, screener, search, report (with `call`, `track` and past `trades`) |
 | GET | `/api/securities/:exchange/:symbol/live` | user | Latest price, freshness (`live`/`delayed`/`close`) and today's 5-minute candles |
 | GET | `/api/signals?exchange=NGX&side=BUY&minWinRate=` | user | Current signal ideas with plans and success rates, plus the market-wide record |
+| GET | `/api/hindsight/scan?exchange=NGX&window=6M&sort=best` | user | Every stock's best trade, worst fall and distance from its low over 3M/6M/1Y; sort by `best`, `drawdown`, `current-drawdown`, `hold` or `near-low` |
+| GET | `/api/securities/:exchange/:symbol/vs-ideal?entry=&exit=&window=1Y` | user | A price paid (and optional sale price) against the best buy-then-sell in the window, after costs, with how much of it was captured |
 | GET · POST · DELETE | `/api/watchlist` · `/:exchange/:symbol` | user | Watchlist |
 | GET · POST · DELETE | `/api/alerts` · `/:id` · POST `/:id/rearm` | user | Alerts |
 | GET · POST · PUT · DELETE | `/api/portfolio` · `/:id` | user | Portfolio positions with P&L (adding an existing symbol averages the cost) |
@@ -321,6 +324,10 @@ SQLite is the source of truth for prices, accounts and user data. Qdrant only st
 - **US**: prices and the listing venue (NYSE, Nasdaq…) from Yahoo Finance's public chart API; sector, industry and market cap from Nasdaq's public screener, refreshed daily. The stock view's live price and 5-minute candles also come from Yahoo; occasionally rate-limited; requests retry with backoff.
 - **Crypto**: CoinGecko's public API — the top 100 coins by market cap, with a rolling 24-hour change. Daily candles come from Yahoo (`BTC-USD`) when its price agrees with CoinGecko's within 5%, otherwise from CoinGecko's daily closes. Without a CoinGecko key the rate limit is low; `COINGECKO_API_KEY` helps.
 - **Freshness**: NGX's board updates during the session, but there's no free intraday NGX feed, so NGX prices are delayed and only have daily candles. US and crypto prices in the stock view are near-live.
+
+### Capture ratio
+
+The live track record also shows how much of the best available move each finished signal took: what it made after costs divided by what the best single buy-then-sell (for a SELL, the biggest fall) over the same days would have made. It is pooled across trades so a few tiny moves can't swing it, and it is blank where nothing profitable was on offer. The best trade is only knowable afterwards, so this is a ceiling to compare against, not a target.
 
 ### How signals are chosen and scored
 

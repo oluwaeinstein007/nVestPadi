@@ -240,6 +240,7 @@ export function renderChart(container, allBars, opts = {}) {
 			<path class="sma50" d="${path(sma50)}"/>
 			<path class="sma20" d="${path(sma20)}"/>
 			${price}
+			${overlay}
 			${markers}
 			<line class="cross" id="cross" y1="${pad.t}" y2="${H - pad.b}" visibility="hidden"/>
 		</svg>
