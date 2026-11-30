@@ -27,6 +27,7 @@ function sideCard(t, side) {
 			<p class="muted small">A random ${side === "BUY" ? "entry" : "exit"} on the same days: ${t.baseRate ?? "—"}% · ${VERDICT[t.verdict]}${t.trades < 30 ? " (too few results to judge yet)" : ""}.</p>`
 		: `<p class="big muted">—</p><p>None finished yet.</p>`;
 	return `<article class="record-card"><h3>${side} signals</h3>${body}
+		${t.captureTrades ? `<p class="muted small cap-note">Took ${t.capturePct}% of the best available move, pooled over ${t.captureTrades} finished signal${t.captureTrades === 1 ? "" : "s"}: what they made after costs, against the best single buy-then-sell over the same days (known only in hindsight).</p>` : ""}
 		<p class="muted small">${t.signals} logged · ${t.open} open · ${t.signals - t.open - t.trades} waiting for entry</p></article>`;
 }
 
@@ -54,7 +55,7 @@ function render() {
 
 	const list = data.recent.filter((s) => s.exchange === exchange);
 	$("#signals").innerHTML = list.length
-		? `<thead><tr><th>Signal</th><th>Fired</th><th>Stated chance</th><th>Entry</th><th>Exit</th><th>After costs</th><th>Status</th></tr></thead><tbody>${list
+		? `<thead><tr><th>Signal</th><th>Fired</th><th>Stated chance</th><th>Entry</th><th>Exit</th><th>After costs</th><th>Took of best</th><th>Status</th></tr></thead><tbody>${list
 				.map((s) => {
 					const status =
 						s.status === "closed"
@@ -69,6 +70,7 @@ function render() {
 						<td>${s.entryDate ? `${price(s.entryPrice)} <span class="muted">${esc(s.entryDate)}</span>` : "—"}</td>
 						<td>${s.exitDate ? `${price(s.exitPrice)} <span class="muted">${esc(s.exitDate)}</span>` : "—"}</td>
 						<td class="${tone(s.netReturnPct)}">${signed(s.netReturnPct)}${s.status === "open" ? ' <span class="muted">so far</span>' : ""}</td>
+						<td>${s.capture ? `${s.capture.capturePct}%` : "—"}</td>
 						<td>${esc(status)}</td></tr>`;
 				})
 				.join("")}</tbody>`
@@ -82,6 +84,7 @@ function render() {
 		`It exits at the stop or target shown with the signal, on an opposite signal, or after ${r.horizon} sessions, whichever comes first.`,
 		`Results are after an estimated ${cost.roundTripPct}% round trip in trading costs (buy ${cost.buyPct}%, sell ${cost.sellPct}%). ${exchange === "NGX" ? "That covers 1% brokerage, SEC, NGX and CSCS fees, VAT and stamp duty." : "Naira–dollar exchange costs are not included."}`,
 		"A SELL counts as a success when the price falls by more than the costs of selling and buying back.",
+		'"Took of best" compares a finished signal with the best single buy-then-sell (or, for a SELL, the biggest fall) over the days it was open, after the same costs. That best trade is only knowable afterwards, so it is a ceiling, not a target. It is blank when nothing profitable was on offer.',
 		"Finished signals are never edited. Stops and targets of signals still in play are shown in the app.",
 	]
 		.map((t) => `<li>${esc(t)}</li>`)

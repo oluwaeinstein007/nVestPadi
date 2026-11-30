@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
+// @ts-expect-error the browser module is plain JavaScript without type declarations
+import * as browser from "../public/js/hindsight.js";
 import { NO_COSTS } from "../src/analysis/costs.js";
 import {
 	bestTrade,
@@ -246,5 +248,31 @@ describe("portfolio hindsight, alerts and digest", () => {
 		const body = (await app.digests.userDigest(u))?.paragraphs.join("\n") ?? "";
 		assert.match(body, /NGN holdings are 48\.\d+% below their 1-year high \(worst fall in that time 5\d\.\d+%\)/);
 		await app.close();
+	});
+});
+
+describe("browser copy of the one-pass helpers", () => {
+	it("agrees with the server's on random prices, and counts checks for the explainer", () => {
+		let seed = 11;
+		const rand = () => {
+			seed = (seed * 16807) % 2147483647;
+			return seed / 2147483647;
+		};
+		for (let n = 0; n < 200; n++) {
+			const closes = Array.from({ length: 2 + Math.floor(rand() * 60) }, () => 1 + Math.round(rand() * 80));
+			const server = bestTrade(bars(closes));
+			const client = browser.bestTrade(closes);
+			assert.equal(client?.buy ?? null, server?.buyIndex ?? null, closes.join(","));
+			assert.equal(client?.sell ?? null, server?.sellIndex ?? null);
+			assert.deepEqual(browser.runningLow(closes), runningLow(closes));
+			const frames = browser.trace(closes);
+			assert.deepEqual(
+				frames.at(-1)?.best && { buy: frames.at(-1).best.buy, sell: frames.at(-1).best.sell },
+				client && { buy: client.buy, sell: client.sell },
+			);
+		}
+		const frames = browser.trace(Array.from({ length: 100 }, (_, i) => 100 + (i % 7)));
+		assert.equal(frames.at(-1).onePass, 99);
+		assert.equal(frames.at(-1).everyPair, 4950, "the 100-day example: 4,950 pairs against 99 checks");
 	});
 });

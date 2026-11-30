@@ -17,6 +17,7 @@ import {
 	toast,
 	toastError,
 } from "./core.js";
+import { mountExplainer } from "./explainer.js";
 
 const state = {
 	exchange: store.get("nvest.exchange", null),
@@ -152,6 +153,47 @@ function fillSectorFilter() {
 	const current = select.value;
 	const sectors = (state.market?.sectors ?? []).map((s) => s.sector).sort();
 	select.innerHTML = `<option value="">All sectors</option>${sectors.map((s) => `<option${s === current ? " selected" : ""}>${esc(s)}</option>`).join("")}`;
+}
+
+const SCAN_NOTE = {
+	best: "Biggest gain from one buy followed by a later sell. Hindsight: a ceiling, not a strategy.",
+	drawdown: "Worst fall from a high to a later low.",
+	"current-drawdown": "How far below its highest close each stock is now.",
+	hold: "Plain buy-and-hold over the window.",
+	"near-low": "Closest to its lowest close of the window right now. A low price is not a reason to buy.",
+};
+
+async function loadHindsightScan() {
+	const form = $("#scan-form");
+	const body = $("#scan-body");
+	const params = new URLSearchParams({
+		exchange: state.exchange,
+		window: form.window.value,
+		sort: form.sort.value,
+		limit: "25",
+	});
+	body.innerHTML = '<tr><td colspan="6"><div class="skeleton"></div></td></tr>';
+	try {
+		const r = await api(`/api/hindsight/scan?${params}`);
+		$("#scan-count").textContent = r.rows.length ? `${r.rows.length} shown · ${r.label} to ${r.date ?? "—"}` : "";
+		$("#scan-note").textContent = SCAN_NOTE[form.sort.value] ?? "";
+		body.innerHTML = r.rows.length
+			? r.rows
+					.map(
+						(x) => `<tr data-open="${esc(x.exchange)}:${esc(x.symbol)}" tabindex="0">
+							<td class="sym"><b>${esc(x.symbol)}</b><span>${esc(x.name)}</span></td>
+							<td class="num">${x.bestTradePct == null ? '<span class="muted">—</span>' : `<b class="up">${signed(x.bestTradePct, 0)}</b><small class="muted block">${esc(shortDay(x.buyDate))} → ${esc(shortDay(x.sellDate))}</small>`}</td>
+							<td class="num ${x.holdPct >= 0 ? "up" : "down"}">${signed(x.holdPct)}</td>
+							<td class="num hide-sm">${x.maxDrawdownPct ? `<span class="down">−${x.maxDrawdownPct}%</span>` : "—"}</td>
+							<td class="num hide-sm">${x.currentDrawdownPct ? `<span class="down">−${x.currentDrawdownPct}%</span>` : '<span class="muted">at high</span>'}</td>
+							<td class="num hide-sm">${x.aboveLowPct ? `+${x.aboveLowPct}%` : '<span class="muted">at low</span>'}</td>
+						</tr>`,
+					)
+					.join("")
+			: `<tr><td colspan="6" class="muted">Not enough stored history in this market yet.</td></tr>`;
+	} catch (err) {
+		body.innerHTML = `<tr><td colspan="6" class="muted">${esc(err.message)}</td></tr>`;
+	}
 }
 
 async function loadScreen() {
@@ -310,6 +352,74 @@ function signalSection(r, cur, confidence) {
 }
 
 /** Position sizer: units such that hitting the stop loses the chosen share of capital, after fees. */
+const shortDay = (d) => fmtDate(d, false);
+
+/** The best trade, the worst fall and a "what did I miss?" check, all in hindsight. */
+function hindsightSection(h, cur) {
+	const money = (v) => `${cur}${fmtPrice(v)}`;
+	if (!h?.windows.length) return '<p class="muted small">Needs about three months of price history.</p>';
+	const rows = h.windows
+		.map((w) => {
+			const b = w.best;
+			const d = w.drawdown;
+			return `<tr>
+				<td><b>${w.label}</b></td>
+				<td class="${w.holdPct >= 0 ? "up" : "down"}">${signed(w.holdPct)}</td>
+				<td>${b ? `<b class="up">${signed(b.returnPct, 0)}</b><small>${money(b.buyPrice)} ${esc(shortDay(b.buyDate))} → ${money(b.sellPrice)} ${esc(shortDay(b.sellDate))}</small>` : '<span class="muted">no gain was possible</span>'}</td>
+				<td>${w.bestNetPct == null ? '<span class="muted">none</span>' : signed(w.bestNetPct, 0)}</td>
+				<td>${d.maxPct ? `<b class="down">−${d.maxPct}%</b><small>${esc(shortDay(d.peakDate))} → ${esc(shortDay(d.troughDate))}${d.recoveredDate ? ", recovered" : ", not recovered"}</small>` : '<span class="muted">none</span>'}</td>
+			</tr>`;
+		})
+		.join("");
+	const g = h.range;
+	const gap = g
+		? g.highBeforeLow
+			? `<p class="hs-note warn small">⚠ Over the last year the high came <b>before</b> the low, so the ${g.rangePct}% gap between them was never available as a gain. The best buy-then-sell was ${signed(g.tradablePct, 0)}.</p>`
+			: `<p class="hs-note muted small">The year's high-to-low gap is ${g.rangePct}%; the best buy-then-sell, which has to sell after it buys, was ${signed(g.tradablePct, 0)}.</p>`
+		: "";
+	return `<table class="hs-table"><thead><tr><th>Window</th><th>Held</th><th>Best trade</th><th>After costs</th><th>Worst fall</th></tr></thead><tbody>${rows}</tbody></table>
+		${gap}
+		<p class="muted small hs-note">The best trade is a ceiling seen in hindsight: nobody could have known it, and it is not a strategy. Use it to judge how much of a move a trade took.</p>
+		<form id="vs-form" class="vs-form" novalidate>
+			<label><span>Price you paid (${esc(cur.trim())})</span><input name="entry" type="number" step="any" min="0" inputmode="decimal" required placeholder="e.g. 52.5" /></label>
+			<label><span>Sold at (optional)</span><input name="exit" type="number" step="any" min="0" inputmode="decimal" placeholder="now" /></label>
+			<label><span>Over</span><select name="window">${h.windows.map((w) => `<option value="${w.label}"${w.label === "1Y" ? " selected" : ""}>${w.label}</option>`).join("")}</select></label>
+			<button class="btn" type="submit">Compare</button>
+		</form>
+		<div id="vs-out" class="vs-out" aria-live="polite"></div>
+		<p><button class="btn" type="button" id="d-explain">▶ See how the best trade is found</button></p>
+		<div id="d-explainer"></div>`;
+}
+
+async function runVsIdeal(form, s, cur) {
+	const out = $("#vs-out");
+	const entry = Number(form.entry.value);
+	if (!(entry > 0)) {
+		out.innerHTML = '<p class="small down">Enter the price you paid.</p>';
+		return;
+	}
+	const params = new URLSearchParams({ entry: String(entry), window: form.window.value });
+	if (Number(form.exit.value) > 0) params.set("exit", form.exit.value);
+	try {
+		const v = await api(`/api/securities/${s.exchange}/${encodeURIComponent(s.symbol)}/vs-ideal?${params}`);
+		const money = (n) => `${cur}${fmtPrice(n)}`;
+		const span = v.high.price - v.low.price || 1;
+		const at = Math.max(0, Math.min(100, ((v.entry - v.low.price) / span) * 100));
+		const c = v.capture;
+		const took = !c
+			? `No profitable buy-then-sell was on offer over ${esc(v.window)} once costs are paid.`
+			: c.capturePct < 0
+				? `The best buy-then-sell over ${esc(v.window)} made ${signed(c.bestPct, 0)} after costs, and this lost money instead.`
+				: `The best buy-then-sell over ${esc(v.window)} made ${signed(c.bestPct, 0)} after costs (${esc(shortDay(v.best.buyDate))} → ${esc(shortDay(v.best.sellDate))}). This took <b>${c.capturePct}%</b> of it.`;
+		out.innerHTML = `<p class="small">Paid ${money(v.entry)}, ${form.exit.value ? `sold at ${money(v.exit)}` : `now ${money(v.exit)}`}: <b class="${v.netPct >= 0 ? "up" : "down"}">${signed(v.netPct)}</b> after costs (${signed(v.grossPct)} before).</p>
+			<p class="small">${took}</p>
+			<div class="meter" role="img" aria-label="Entry price within the ${esc(v.window)} range"><i style="left:calc(${at.toFixed(0)}% - 1px)"></i></div>
+			<p class="muted small">${money(v.low.price)} lowest close (${esc(shortDay(v.low.date))}) · ${money(v.high.price)} highest (${esc(shortDay(v.high.date))}). The entry was ${v.entryAboveLowPct <= 0 ? "at or below the window's lowest close" : `${v.entryAboveLowPct}% above the lowest close`}. You paid less than the close on ${v.cheaperThanPct}% of the days.</p>`;
+	} catch (err) {
+		out.innerHTML = `<p class="small down">${esc(err.message)}</p>`;
+	}
+}
+
 function sizerSection(r) {
 	const plan = r.call?.side === "BUY" ? r.call.plan : null;
 	const level = (v) =>
@@ -362,7 +472,11 @@ async function runSizer(form, s) {
 
 let live = { timer: null, symbol: null };
 
+let stopExplainer = () => {};
+
 function stopLive() {
+	stopExplainer();
+	stopExplainer = () => {};
 	clearTimeout(live.timer);
 	live = { timer: null, symbol: null };
 }
@@ -377,7 +491,7 @@ function liveLabel(q) {
 	return { cls: "closed", text: "Market closed", title: `Showing the last close · ${q.session}` };
 }
 
-function renderSecurity({ report: r, history, watched, confidence }) {
+function renderSecurity({ report: r, history, watched, confidence, hindsight }) {
 	const s = r.security;
 	const i = r.indicators;
 	const cur = s.currency === "NGN" ? "₦" : s.currency === "USD" ? "$" : `${s.currency} `;
@@ -393,6 +507,8 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 	let mode = store.get("nvest.chartMode", "candles");
 	let range = "6M";
 	let intraday = [];
+	let showBest = store.get("nvest.chartBest", false);
+	let showLow = store.get("nvest.chartLow", false);
 
 	const meta = [s.exchange === "US" ? s.venue : s.exchange, s.symbol, s.sector, s.industry].filter(Boolean);
 	$("#drawer-body").innerHTML = `
@@ -423,10 +539,17 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 			</div>
 		</div>
 		<div class="chart-wrap" id="chart"></div>
+		<div class="chart-toggles">
+			<button class="toggle" type="button" id="t-best" aria-pressed="${showBest}" title="Mark the best buy-then-sell in view, seen in hindsight">Best trade</button>
+			<button class="toggle low" type="button" id="t-low" aria-pressed="${showLow}" title="The cheapest close so far, which only ever steps down">Cheapest so far</button>
+		</div>
+		<p class="bt-caption muted small" id="bt-caption"></p>
 		<div class="legend" id="legend"></div>
 		<div class="perf">${perf}</div>
 		<h3>Signal</h3>
 		${signalSection(r, cur, confidence)}
+		<h3>Hindsight: best trade &amp; worst fall</h3>
+		${hindsightSection(hindsight, cur)}
 		<h3>How much to buy?</h3>
 		${sizerSection(r)}
 		${s.exchange === "NGX" ? '<h3>Dividends</h3><div id="d-dividends"><div class="skeleton"></div></div><h3>Filings</h3><div id="d-filings"><div class="skeleton"></div></div>' : ""}
@@ -437,7 +560,7 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 			${ind("MACD histogram", i.macd ? i.macd.histogram : "—", i.macd ? EXPLAIN.macd(i.macd.histogram) : "Needs 26+ sessions")}
 			${ind("SMA 20 / 50 / 200", [i.sma20, i.sma50, i.sma200].map(fmtPrice).join(" / "), "")}
 			${ind("Bollinger (20, 2)", i.bollinger ? `${fmtPrice(i.bollinger.lower)} – ${fmtPrice(i.bollinger.upper)}` : "—", "Typical trading band")}
-			${ind("52-week range", r.range52w ? `${fmtPrice(r.range52w.low)} – ${fmtPrice(r.range52w.high)}` : "—", r.range52w ? `Price at ${r.range52w.positionPct}% of range` : "")}
+			${ind("52-week range", r.range52w ? `${fmtPrice(r.range52w.low)} – ${fmtPrice(r.range52w.high)}` : "—", r.range52w ? `Price at ${r.range52w.positionPct}% of range · a range, not a gain you could have made` : "")}
 			${ind("Volatility", i.volatilityPct == null ? "—" : `${i.volatilityPct}%`, EXPLAIN.vol())}
 			${ind("ATR (14)", fmtPrice(i.atr14), EXPLAIN.atr())}
 		</div>
@@ -460,8 +583,24 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 		} else {
 			// Crypto trades daily: scale session counts to calendar days.
 			const window = s.exchange === "CRYPTO" ? Math.round((RANGES[range] * 365) / 252) : RANGES[range];
-			weekly = renderChart($("#chart"), history, { window, mode, markers: r.trades })?.weekly ?? false;
+			const drawn = renderChart($("#chart"), history, {
+				window,
+				mode,
+				markers: r.trades,
+				bestTrade: showBest,
+				runningLow: showLow,
+			});
+			weekly = drawn?.weekly ?? false;
+			const b = drawn?.best;
+			$("#bt-caption").textContent =
+				showBest && b
+					? `Best buy-then-sell in view: buy ${cur}${fmtPrice(b.buyPrice)} on ${shortDay(b.buyDate)}, sell ${cur}${fmtPrice(b.sellPrice)} on ${shortDay(b.sellDate)}, ${signed(b.pct, 0)} before costs. Seen in hindsight; nobody could have known.`
+					: showBest
+						? "Prices only fell in this view, so no buy-then-sell would have made money."
+						: "";
 		}
+		if (range === "1D") $("#bt-caption").textContent = "";
+		for (const id of ["t-best", "t-low"]) $(`#${id}`).disabled = range === "1D";
 		const closeOnly = mode === "candles" && range !== "1D" && history.slice(-RANGES[range]).some((b) => b.high == null);
 		$("#legend").innerHTML = [
 			mode === "candles"
@@ -489,6 +628,30 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 			store.set("nvest.chartMode", mode);
 			draw();
 		});
+	const toggle = (id, key, read, write) =>
+		$(`#${id}`).addEventListener("click", (e) => {
+			const on = !read();
+			e.currentTarget.setAttribute("aria-pressed", String(on));
+			write(on);
+			store.set(key, on);
+			draw();
+		});
+	toggle(
+		"t-best",
+		"nvest.chartBest",
+		() => showBest,
+		(v) => {
+			showBest = v;
+		},
+	);
+	toggle(
+		"t-low",
+		"nvest.chartLow",
+		() => showLow,
+		(v) => {
+			showLow = v;
+		},
+	);
 	draw();
 
 	// Live price: poll while the drawer is open and the market is trading.
@@ -553,6 +716,17 @@ function renderSecurity({ report: r, history, watched, confidence }) {
 		runSizer(sizer, s);
 	});
 	if (sizer.capital.value) runSizer(sizer, s);
+	const vs = $("#vs-form");
+	if (vs) {
+		vs.addEventListener("submit", (e) => {
+			e.preventDefault();
+			runVsIdeal(vs, s, cur);
+		});
+		$("#d-explain").addEventListener("click", () => {
+			stopExplainer();
+			stopExplainer = mountExplainer($("#d-explainer"), history, cur);
+		});
+	}
 
 	$("#d-hold").addEventListener("click", () => {
 		closeDrawer();
@@ -810,6 +984,23 @@ async function loadAlerts() {
 // ---------------------------------------------------------------------------
 
 /** SELL on a holding = consider selling or trimming; BUY = the signal supports adding. */
+/** One line setting a position's cost against the last year's range, and today's price against its high. */
+function holdingHindsight(p) {
+	const h = p.hindsight;
+	if (!h) return "";
+	const v = h.vsIdeal;
+	const bits = [];
+	if (p.avgCost > 0) {
+		bits.push(
+			v.entryAboveLowPct <= 0
+				? "bought at or below the year's lowest close"
+				: `bought ${v.entryAboveLowPct}% above the year's lowest close`,
+		);
+	}
+	if (h.drawdown.currentPct >= 5) bits.push(`now ${h.drawdown.currentPct}% below its high`);
+	return bits.length ? `<small class="muted block">${esc(bits.join(" · "))}</small>` : "";
+}
+
 function holdingSignal(p) {
 	const g = p.signal;
 	if (!g) return "";
@@ -829,6 +1020,7 @@ async function loadPortfolio() {
 				<b>${curOf(t.currency)}${fmtPrice(t.value)}</b>
 				<span class="small">Today <span class="${t.dayPnl >= 0 ? "up" : "down"}">${t.dayPnl >= 0 ? "+" : "−"}${curOf(t.currency)}${fmtPrice(Math.abs(t.dayPnl))}</span>
 				· Total ${chg(t.pnlPct)}</span>
+				${t.drawdown && t.drawdown.currentPct >= 5 ? `<span class="muted small block" title="Today's holdings valued at each past close over the last year">${t.drawdown.currentPct}% below its 1-year high · worst fall ${t.drawdown.maxPct}%</span>` : ""}
 			</div>`,
 		)
 		.join("");
@@ -836,7 +1028,7 @@ async function loadPortfolio() {
 		? positions
 				.map(
 					(p) => `<li data-open="${esc(p.exchange)}:${esc(p.symbol)}" tabindex="0">
-						<div class="meta"><b>${esc(p.symbol)}${holdingSignal(p)}</b><span>${p.quantity} × ${curOf(p.currency)}${fmtPrice(p.avgCost)}</span></div>
+						<div class="meta"><b>${esc(p.symbol)}${holdingSignal(p)}</b><span>${p.quantity} × ${curOf(p.currency)}${fmtPrice(p.avgCost)}</span>${holdingHindsight(p)}</div>
 						<div class="right"><div>${curOf(p.currency)}${fmtPrice(p.value ?? p.cost)}</div>${chg(p.pnlPct)}</div>
 						<button class="link" type="button" data-remove-holding="${p.id}" aria-label="Remove ${esc(p.symbol)} from portfolio">✕</button>
 					</li>`,
@@ -988,7 +1180,7 @@ async function refreshAccount() {
 
 async function refreshAll() {
 	const results = await Promise.allSettled([loadMarket(), loadWatchlist(), loadAlerts(), loadPortfolio()]);
-	await Promise.allSettled([loadScreen(), loadSignals(), loadDividends()]);
+	await Promise.allSettled([loadScreen(), loadSignals(), loadDividends(), loadHindsightScan()]);
 	const failed = results.find((r) => r.status === "rejected");
 	if (failed && failed.reason.status !== 401) toastError(failed.reason);
 }
@@ -1178,14 +1370,19 @@ function wireEvents() {
 		});
 	}
 
+	for (const el of $("#scan-form").elements) el.addEventListener("change", () => loadHindsightScan());
+
 	// Signal alerts take a minimum past success rate instead of a price.
 	const alertForm = $("#alert-form");
 	alertForm.condition.addEventListener("change", () => {
 		const signal = alertForm.condition.value.startsWith("signal-");
-		alertForm.threshold.placeholder = signal ? "Min success % (0 = any)" : "Value";
-		alertForm.threshold.min = signal ? "0" : "";
-		alertForm.threshold.max = signal ? "100" : "";
+		const extreme = alertForm.condition.value === "new-low" || alertForm.condition.value === "new-high";
+		alertForm.threshold.placeholder = signal ? "Min success % (0 = any)" : extreme ? "Sessions, e.g. 60" : "Value";
+		alertForm.threshold.min = signal ? "0" : extreme ? "5" : "";
+		alertForm.threshold.max = signal ? "100" : extreme ? "500" : "";
+		alertForm.threshold.step = extreme ? "1" : "any";
 		if (signal && alertForm.threshold.value === "") alertForm.threshold.value = "0";
+		if (extreme && alertForm.threshold.value === "") alertForm.threshold.value = "60";
 	});
 
 	// Keep prices current while the tab is visible (the server re-syncs every few minutes in trading hours).

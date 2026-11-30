@@ -1,6 +1,7 @@
 // Inline-SVG charts: sparklines and the price chart (candlesticks or line) with SMA overlays,
 // volume bars, past BUY/SELL signal markers and a hover crosshair.
 import { $, chg, esc, fmtCompact, fmtPrice } from "./core.js";
+import { bestTrade, runningLow } from "./hindsight.js";
 
 export function sparkSvg(values, cls = "spark") {
 	if (!values || values.length < 2) return `<svg class="${cls}" viewBox="0 0 64 24"></svg>`;
@@ -78,6 +79,9 @@ function toWeekly(bars) {
  * @param opts.mode "candles" | "line"
  * @param opts.markers past signal trades: { side, entryDate, exitDate, returnPct, exitReason }
  * @param opts.intraday bars are intraday candles (label = time); no SMAs or markers
+ * @param opts.bestTrade draw the best buy-then-sell in view (hindsight)
+ * @param opts.runningLow draw the cheapest close so far
+ * @returns { weekly, best } where best is the best trade in view (daily figures) or null
  */
 export function renderChart(container, allBars, opts = {}) {
 	const mode = opts.mode ?? "candles";
@@ -188,6 +192,42 @@ export function renderChart(container, allBars, opts = {}) {
 		})
 		.join("");
 
+	// Hindsight overlays: the cheapest close so far, and the best buy-then-sell over what is in view.
+	const daily = allBars.slice(start);
+	const found = intraday ? null : bestTrade(daily.map((b) => b.close));
+	const best = found && {
+		buyDate: daily[found.buy].date,
+		sellDate: daily[found.sell].date,
+		buyPrice: daily[found.buy].close,
+		sellPrice: daily[found.sell].close,
+		pct: found.pct,
+	};
+	let overlay = "";
+	if (opts.runningLow && !intraday) {
+		const lows = runningLow(closes);
+		const d = lows
+			.map((v, i) =>
+				i === 0
+					? `M${x(0).toFixed(1)},${y(v).toFixed(1)}`
+					: `L${x(i).toFixed(1)},${y(lows[i - 1]).toFixed(1)}L${x(i).toFixed(1)},${y(v).toFixed(1)}`,
+			)
+			.join("");
+		overlay += `<path class="runlow" d="${d}"/>`;
+	}
+	if (opts.bestTrade && best) {
+		const bi = indexByKey.get(keyOf(best.buyDate));
+		const si = indexByKey.get(keyOf(best.sellDate));
+		if (bi !== undefined && si !== undefined) {
+			const [bx, by, sx, sy] = [x(bi), y(best.buyPrice), x(si), y(best.sellPrice)];
+			const end = sx > W - pad.r - 60 ? "end" : "start";
+			overlay += `<path class="bt-band" d="M${bx.toFixed(1)},${by.toFixed(1)}L${sx.toFixed(1)},${sy.toFixed(1)}L${sx.toFixed(1)},${priceBottom}L${bx.toFixed(1)},${priceBottom}Z"/>
+				<line class="bt-line" x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}"/>
+				<circle class="bt-dot buy" cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="3.5"/>
+				<circle class="bt-dot sell" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.5"/>
+				<text class="bt-label" x="${(sx + (end === "end" ? -7 : 7)).toFixed(1)}" y="${(sy - 7).toFixed(1)}" text-anchor="${end}">+${best.pct.toFixed(0)}%</text>`;
+		}
+	}
+
 	const ticks = [0, 0.5, 1].map((f) => min + span * f);
 	const label = (b) => (intraday ? b.label : weekly ? b.firstDate : b.date);
 	const dateIdx = [0, Math.floor((bars.length - 1) / 2), bars.length - 1];
@@ -243,5 +283,5 @@ export function renderChart(container, allBars, opts = {}) {
 		tip.hidden = true;
 		cross.setAttribute("visibility", "hidden");
 	});
-	return { weekly };
+	return { weekly, best };
 }
