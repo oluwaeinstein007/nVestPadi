@@ -1,4 +1,5 @@
 import { netReturnPct } from "../analysis/costs.js";
+import { type Capture, capture } from "../analysis/hindsight.js";
 /**
  * The live track record: every signal the app shows is logged the first time it's seen, then scored as it plays
  * out, with the same exits as the backtest (`findExit`) and the same trading costs. Unlike the backtest, nothing here
@@ -42,7 +43,16 @@ export interface LiveRecord {
 	/** Average chance of profit a random entry had when these signals were logged (after costs). */
 	baseRate: number | null;
 	verdict: "better" | "worse" | "unclear";
+	/**
+	 * Share of the best available move these trades took, pooled: what they made after costs ÷ what the best single
+	 * buy-then-sell in the same stretch would have made. Hindsight, so a ceiling to compare against, not a target.
+	 */
+	capturePct: number | null;
+	/** Closed trades behind `capturePct` (those whose stretch had a profitable move to capture). */
+	captureTrades: number;
 }
+
+export type ScoredSignal = LoggedSignal & { capture: Capture | null };
 
 export interface CalibrationBucket {
 	label: string;
@@ -65,7 +75,7 @@ export interface TrackRecordReport {
 		/** Same score for always predicting the random-entry rate; the estimates should beat it. */
 		baselineBrier: number | null;
 	};
-	recent: LoggedSignal[];
+	recent: ScoredSignal[];
 }
 
 const BUCKETS: [number, number, string][] = [
@@ -144,16 +154,38 @@ export class SignalLedger {
 		const all = await this.db.signals.list({ rule: SIGNAL_RULE, exchange: options.exchange });
 		const exchanges = [...new Set(all.map((s) => s.exchange))].sort();
 		const closed = all.filter((s) => s.status === "closed" && s.netReturnPct !== null);
+		const captures = await this.captures(closed);
+		const scored = (list: LoggedSignal[]): ScoredSignal[] =>
+			list.map((s) => ({ ...s, capture: captures.get(s.id) ?? null }));
 		return {
 			rule: SIGNAL_RULE,
 			since: all.reduce<string | null>((min, s) => (min === null || s.loggedAt < min ? s.loggedAt : min), null),
 			exchanges: exchanges.map((exchange) => {
 				const mine = all.filter((s) => s.exchange === exchange);
-				return { exchange, BUY: live("BUY", mine), SELL: live("SELL", mine) };
+				return { exchange, BUY: live("BUY", mine, captures), SELL: live("SELL", mine, captures) };
 			}),
 			calibration: calibrate(closed),
-			recent: all.slice(0, options.recent ?? 50),
+			recent: scored(all.slice(0, options.recent ?? 50)),
 		};
+	}
+
+	/** For each closed signal, how much of the best move over the stretch it was open the trade took. */
+	private async captures(closed: LoggedSignal[]): Promise<Map<number, Capture>> {
+		const out = new Map<number, Capture>();
+		const histories = new Map<string, PriceBar[]>();
+		for (const s of closed) {
+			if (!s.entryDate || !s.exitDate || s.returnPct === null) continue;
+			const key = `${s.exchange}:${s.symbol}`;
+			let bars = histories.get(key);
+			if (!bars) {
+				bars = await this.db.market.history(s.exchange, s.symbol, 730);
+				histories.set(key, bars);
+			}
+			const stretch = bars.filter((b) => b.date >= (s.entryDate as string) && b.date <= (s.exitDate as string));
+			const c = capture(s.side, s.returnPct, stretch, { buyPct: s.costPct, sellPct: 0 });
+			if (c) out.set(s.id, c);
+		}
+		return out;
 	}
 }
 
@@ -195,7 +227,7 @@ export function score(s: LoggedSignal, bars: PriceBar[]): SignalProgress | null 
 	};
 }
 
-function live(side: Side, all: LoggedSignal[]): LiveRecord {
+function live(side: Side, all: LoggedSignal[], captures: Map<number, Capture>): LiveRecord {
 	const mine = all.filter((s) => s.side === side);
 	const closed = mine.filter((s) => s.status === "closed" && s.netReturnPct !== null);
 	const wins = closed.filter((s) => (s.netReturnPct as number) > 0).length;
@@ -204,6 +236,8 @@ function live(side: Side, all: LoggedSignal[]): LiveRecord {
 		values.length ? round(values.reduce((a, b) => a + b, 0) / values.length, digits) : null;
 	const bases = closed.filter((s) => s.baseRate !== null).map((s) => s.baseRate as number);
 	const baseRate = mean(bases, 1);
+	const captured = closed.map((s) => captures.get(s.id)).filter((c): c is Capture => c !== undefined);
+	const bestTotal = captured.reduce((a, c) => a + c.bestPct, 0);
 	return {
 		side,
 		signals: mine.length,
@@ -222,6 +256,8 @@ function live(side: Side, all: LoggedSignal[]): LiveRecord {
 		),
 		baseRate,
 		verdict: verdict(wins, closed.length, baseRate),
+		capturePct: bestTotal > 0 ? round((captured.reduce((a, c) => a + c.madePct, 0) / bestTotal) * 100, 0) : null,
+		captureTrades: captured.length,
 	};
 }
 

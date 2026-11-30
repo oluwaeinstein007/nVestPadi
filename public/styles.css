@@ -1750,3 +1750,224 @@ table.data .sym span {
 		transition: none !important;
 	}
 }
+
+/* Hindsight: chart overlays, the windows table, the vs-ideal check and the explainer. */
+.chart .runlow {
+	fill: none;
+	stroke: var(--chart-1);
+	stroke-width: 1.6;
+}
+.chart .bt-band {
+	fill: var(--chart-2);
+	opacity: 0.1;
+	stroke: none;
+}
+.chart .bt-line {
+	stroke: var(--chart-2);
+	stroke-width: 2;
+	stroke-dasharray: 5 3;
+}
+.chart .bt-dot {
+	stroke: var(--surface);
+	stroke-width: 1.5;
+}
+.chart .bt-dot.buy {
+	fill: var(--chart-1);
+}
+.chart .bt-dot.sell {
+	fill: var(--chart-2);
+}
+.chart .bt-label {
+	fill: var(--chart-2);
+	font-size: 12px;
+	font-weight: 700;
+	stroke: none;
+}
+.chart-toggles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 6px 0 2px;
+}
+.toggle {
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--muted);
+	border-radius: 999px;
+	padding: 3px 11px;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+.toggle[aria-pressed="true"] {
+	color: var(--text);
+	border-color: var(--chart-2);
+	background: var(--surface-2);
+}
+.toggle.low[aria-pressed="true"] {
+	border-color: var(--chart-1);
+}
+.bt-caption:empty {
+	display: none;
+}
+.hs-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+.hs-table th,
+.hs-table td {
+	text-align: left;
+	padding: 6px 8px 6px 0;
+	border-bottom: 1px solid var(--border);
+	vertical-align: top;
+}
+.hs-table th {
+	font-weight: 500;
+	font-size: 11px;
+	color: var(--muted);
+}
+.hs-table small {
+	display: block;
+	color: var(--muted);
+	font-size: 11px;
+}
+.hs-note {
+	margin: 8px 0;
+}
+.hs-note.warn {
+	color: var(--warn);
+}
+.vs-form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: end;
+	margin: 10px 0 6px;
+}
+.vs-form label {
+	display: grid;
+	gap: 3px;
+	font-size: 11px;
+	color: var(--muted);
+}
+.vs-form input,
+.vs-form select {
+	min-width: 0;
+	width: 130px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	font-size: 14px;
+}
+.vs-out:empty {
+	display: none;
+}
+.vs-out {
+	display: grid;
+	gap: 6px;
+}
+.meter {
+	position: relative;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--surface-2);
+	margin: 6px 0 2px;
+}
+.meter i {
+	position: absolute;
+	top: -3px;
+	width: 3px;
+	height: 14px;
+	border-radius: 2px;
+	background: var(--text);
+}
+.meter.span b {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	border-radius: 4px;
+	background: var(--chart-2);
+	opacity: 0.55;
+}
+.explainer {
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	padding: 10px;
+	margin: 8px 0 14px;
+	background: var(--surface);
+}
+.explainer svg {
+	width: 100%;
+	height: auto;
+	display: block;
+}
+.explainer .ex-line {
+	fill: none;
+	stroke: var(--muted);
+	stroke-width: 1.6;
+}
+.explainer .ex-low {
+	fill: none;
+	stroke: var(--chart-1);
+	stroke-width: 1.8;
+}
+.explainer .ex-best {
+	stroke: var(--chart-2);
+	stroke-width: 2.4;
+}
+.explainer .ex-dot {
+	stroke: var(--surface);
+	stroke-width: 1.5;
+}
+.explainer .ex-dot.low {
+	fill: var(--chart-1);
+}
+.explainer .ex-dot.best {
+	fill: var(--chart-2);
+}
+.explainer .ex-dot.now {
+	fill: var(--text);
+}
+.ex-counts {
+	display: flex;
+	gap: 18px;
+	align-items: baseline;
+	margin: 4px 0 2px;
+	flex-wrap: wrap;
+}
+.ex-counts div {
+	display: grid;
+}
+.ex-counts b {
+	font-size: 22px;
+	font-variant-numeric: tabular-nums;
+}
+.ex-counts span {
+	font-size: 11px;
+	color: var(--muted);
+}
+.ex-caption {
+	min-height: 2.6em;
+	margin: 4px 0 8px;
+}
+.ex-controls {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.scan-table td.num,
+.scan-table th.num {
+	text-align: right;
+}
+.cap-note {
+	margin-top: 6px;
+}
+.block {
+	display: block;
+}

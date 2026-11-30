@@ -189,6 +189,33 @@ describe("HTTP API (cloud mode)", () => {
 		assert.equal((await call("/api/securities/NGX/NOPE/live", { cookie: owner })).status, 404);
 	});
 
+	it("serves hindsight figures: windows, scan and a position set against the best trade", async () => {
+		const detail = await json<{ hindsight: { windows: { label: string; best: { returnPct: number } | null }[] } }>(
+			await call("/api/securities/NGX/GTCO", { cookie: owner }),
+		);
+		// 70 sessions of history: only the 3M window (63) is covered well enough.
+		assert.deepEqual(
+			detail.hindsight.windows.map((w) => w.label),
+			["3M"],
+		);
+		assert.ok((detail.hindsight.windows[0]?.best?.returnPct ?? 0) > 0);
+
+		const scan = await json<{ rows: { symbol: string; bestTradePct: number | null }[]; label: string }>(
+			await call("/api/hindsight/scan?exchange=NGX&window=3M&sort=best", { cookie: owner }),
+		);
+		assert.equal(scan.label, "3M");
+		assert.equal(scan.rows[0]?.symbol, "GTCO", "the stock that rose ranks above the one that fell");
+		assert.equal(scan.rows.find((r) => r.symbol === "ZENITHBANK")?.bestTradePct ?? null, null);
+
+		const vs = await json<{ netPct: number; best: { returnPct: number }; entryAboveLowPct: number }>(
+			await call("/api/securities/NGX/GTCO/vs-ideal?entry=150&window=3M", { cookie: owner }),
+		);
+		assert.ok(vs.entryAboveLowPct > 40 && vs.best.returnPct > 0);
+		assert.equal((await call("/api/securities/NGX/GTCO/vs-ideal?window=3M", { cookie: owner })).status, 400);
+		assert.equal((await call("/api/hindsight/scan?window=9Y", { cookie: owner })).status, 400);
+		assert.equal((await call("/api/hindsight/scan")).status, 401);
+	});
+
 	it("validates input with 400s", async () => {
 		assert.equal((await call("/api/market?exchange=LSE", { cookie: owner })).status, 400);
 		const bad = await call("/api/alerts", { cookie: owner, body: { symbol: "GTCO", condition: "nope", threshold: 1 } });

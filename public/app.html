@@ -121,6 +121,37 @@
 				</section>
 
 				<section class="card">
+					<div class="card-head">
+						<h2>Best trades &amp; drawdowns</h2>
+						<span class="muted small" id="scan-count"></span>
+					</div>
+					<p class="muted small">What each stock did over a window, in hindsight: the best single buy-then-sell, the worst fall from a high, and where it sits now. Describes the past; it does not say what comes next.</p>
+					<form id="scan-form" class="filters">
+						<select name="window" aria-label="Window">
+							<option value="3M">Last 3 months</option>
+							<option value="6M" selected>Last 6 months</option>
+							<option value="1Y">Last year</option>
+						</select>
+						<select name="sort" aria-label="Rank by">
+							<option value="best">Best trade</option>
+							<option value="drawdown">Worst fall</option>
+							<option value="current-drawdown">Furthest below high now</option>
+							<option value="hold">Buy and hold</option>
+							<option value="near-low">Closest to its low</option>
+						</select>
+					</form>
+					<p class="muted small" id="scan-note"></p>
+					<div class="table-wrap">
+						<table class="data scan-table">
+							<thead>
+								<tr><th>Symbol</th><th class="num">Best trade</th><th class="num">Held</th><th class="num hide-sm">Worst fall</th><th class="num hide-sm">Below high now</th><th class="num hide-sm">Above low</th></tr>
+							</thead>
+							<tbody id="scan-body"></tbody>
+						</table>
+					</div>
+				</section>
+
+				<section class="card">
 					<div class="card-head"><h2>Sectors</h2><span class="muted small">average daily change</span></div>
 					<div id="sectors" class="sectors"></div>
 				</section>

@@ -23,6 +23,8 @@ export const ALERT_CONDITIONS = {
 	"rsi-above": "RSI(14) rises above",
 	"rsi-below": "RSI(14) falls below",
 	"volume-spike": "volume is at least N× its 20-day average, N =",
+	"new-low": "close is the lowest of the last N sessions, N =",
+	"new-high": "close is the highest of the last N sessions, N =",
 	"signal-buy": "a BUY signal fires whose past success rate (%) is at least",
 	"signal-sell": "a SELL signal fires whose past success rate (%) is at least",
 } as const;
@@ -52,6 +54,11 @@ export class AlertService {
 		if (!Number.isFinite(input.threshold)) throw new ValidationError("Alert threshold must be a number");
 		if (input.condition === "volume-spike" && input.threshold <= 1)
 			throw new ValidationError("volume-spike multiplier must be > 1 (e.g. 3)");
+		if (
+			(input.condition === "new-low" || input.condition === "new-high") &&
+			!(Number.isInteger(input.threshold) && input.threshold >= 5 && input.threshold <= 500)
+		)
+			throw new ValidationError("new-low and new-high take a whole number of sessions from 5 to 500 (e.g. 60).");
 		if (input.condition.startsWith("signal-") && (input.threshold < 0 || input.threshold > 100))
 			throw new ValidationError("Signal alerts take a minimum success rate from 0 to 100 (0 = any signal).");
 		await this.assertCapacity(user);
@@ -170,6 +177,16 @@ export class AlertService {
 				if (avg <= 0) return null;
 				const ratio = quote.volume / avg;
 				return ratio >= t ? round(ratio, 1) : null;
+			}
+			case "new-low":
+			case "new-high": {
+				// The close must beat every earlier close in the window, and the window must be fully covered.
+				const bars = await this.db.market.history(alert.exchange, alert.symbol, t);
+				if (bars.length < t || bars.at(-1)?.date !== quote.date) return null;
+				const before = bars.slice(0, -1).map((b) => b.close);
+				const hit =
+					alert.condition === "new-low" ? quote.close < Math.min(...before) : quote.close > Math.max(...before);
+				return hit ? quote.close : null;
 			}
 			case "signal-buy":
 			case "signal-sell": {
