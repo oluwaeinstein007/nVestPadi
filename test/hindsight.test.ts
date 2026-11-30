@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { NO_COSTS } from "../src/analysis/costs.js";
 import {
 	bestTrade,
@@ -11,7 +11,14 @@ import {
 	rangeVersusTrade,
 	runningLow,
 } from "../src/analysis/hindsight.js";
-import { makeBars } from "./helpers.js";
+import { signalIdeas } from "../src/analysis/ideas.js";
+import { createApp } from "../src/app.js";
+import { parseConfig } from "../src/config.js";
+import { isoDate } from "../src/lib/util.js";
+import { SignalLedger } from "../src/services/signalLedger.js";
+import { TestMailer, dropTestDatabases, makeBars, memoryDb, security, testEnv, user } from "./helpers.js";
+
+after(dropTestDatabases);
 
 const bars = (closes: number[]) => makeBars("T", closes);
 
@@ -133,5 +140,111 @@ describe("windows", () => {
 		);
 		assert.equal(w[0]?.sessions, 63);
 		assert.ok((w[0]?.best?.returnPct ?? 0) > 0);
+	});
+});
+
+describe("capture in the live track record", () => {
+	// A steady climb, a tight range, then a breakout (same shape as ledger.test.ts).
+	function breakoutSeries(after: number[]): number[] {
+		const closes = Array.from({ length: 150 }, (_, i) => 100 + i * 0.1);
+		for (let i = 0; i < 130; i++) closes.push(115 + (i % 2 ? 0.5 : -0.5));
+		closes.push(118);
+		for (const m of after) closes.push((closes.at(-1) as number) * m);
+		return closes;
+	}
+
+	it("scores closed signals against the best trade over the stretch they were open", async () => {
+		const db = await memoryDb();
+		await db.market.upsertSecurities([security("GTCO", "Guaranty Trust")]);
+		await db.market.upsertPrices(makeBars("GTCO", breakoutSeries([])));
+		const ledger = new SignalLedger(db);
+		assert.equal((await signalIdeas(db, "NGX")).length, 1);
+		await ledger.update("NGX");
+		await db.market.upsertPrices(makeBars("GTCO", breakoutSeries(Array(25).fill(1.015))));
+		await ledger.update("NGX");
+
+		const report = await ledger.report();
+		const buy = report.exchanges.find((e) => e.exchange === "NGX")?.BUY;
+		assert.equal(buy?.trades, 1);
+		assert.equal(buy?.captureTrades, 1);
+		// It ran into its target in a steady climb, so it took a large share of an available move, never more than all of it.
+		assert.ok((buy?.capturePct ?? 0) > 50 && (buy?.capturePct ?? 0) <= 100, `capture ${buy?.capturePct}`);
+		const row = report.recent[0];
+		assert.equal(row?.capture?.capturePct, buy?.capturePct);
+		assert.ok((row?.capture?.madePct ?? 0) <= (row?.capture?.bestPct ?? 0));
+		await db.close();
+	});
+});
+
+describe("portfolio hindsight, alerts and digest", () => {
+	async function setup() {
+		const app = await createApp(parseConfig(await testEnv({ APP_MODE: "cloud" })), { mailer: new TestMailer() });
+		const today = isoDate(new Date());
+		// 120 sessions ending today: up to 200, down to 80, back up to 100.
+		const closes = [
+			...Array.from({ length: 40 }, (_, i) => 100 + i * 2.5),
+			...Array.from({ length: 40 }, (_, i) => 200 - i * 3),
+			...Array.from({ length: 40 }, (_, i) => 83 + i * 0.5),
+		];
+		const start = new Date(Date.parse(`${today}T00:00:00Z`) - (closes.length - 1) * 86_400_000)
+			.toISOString()
+			.slice(0, 10);
+		await app.db.market.upsertSecurities([security("GTCO", "Guaranty Trust")]);
+		await app.db.market.upsertPrices(makeBars("GTCO", closes, "NGX", start));
+		return { app, closes };
+	}
+
+	it("shows each position against the year's best trade and its drawdown, and the portfolio's own", async () => {
+		const { app, closes } = await setup();
+		const u = await user(app.db);
+		await app.portfolio.add(u, { symbol: "GTCO", quantity: 10, avgCost: 150 });
+		const { positions, totals } = await app.portfolio.get(u);
+		const h = positions[0]?.hindsight;
+		assert.ok(h);
+		assert.equal(h.vsIdeal.best?.buyPrice, 100);
+		assert.equal(h.vsIdeal.low.price, 83);
+		assert.ok(h.drawdown.maxPct > 55);
+		const last = closes.at(-1) as number;
+		assert.equal(h.vsIdeal.exit, last);
+		assert.ok(h.vsIdeal.netPct < 0);
+		assert.ok((h.vsIdeal.capture?.capturePct ?? 0) < 0, "a loser captured less than nothing");
+		// One holding, so the portfolio's fall is that stock's.
+		assert.equal(totals[0]?.drawdown?.maxPct, h.drawdown.maxPct);
+		await app.close();
+	});
+
+	it("fires new-low and new-high alerts only on a fresh extreme with full coverage", async () => {
+		const { app } = await setup();
+		const u = await user(app.db);
+		await assert.rejects(
+			app.alerts.add(u, { exchange: "NGX", symbol: "GTCO", condition: "new-low", threshold: 2 }),
+			/whole number of sessions/,
+		);
+		// Latest close (103) is above the 40-session low (83) and below the high, so neither fires yet.
+		await app.alerts.add(u, { exchange: "NGX", symbol: "GTCO", condition: "new-low", threshold: 60 });
+		await app.alerts.add(u, { exchange: "NGX", symbol: "GTCO", condition: "new-high", threshold: 60 });
+		assert.equal((await app.alerts.check()).length, 0);
+
+		// A close below everything before it fires the low alert, but only that one.
+		const today = isoDate(new Date());
+		await app.db.market.upsertPrices(makeBars("GTCO", [70], "NGX", today));
+		const fired = await app.alerts.check();
+		assert.deepEqual(
+			fired.map((f) => f.alert.condition),
+			["new-low"],
+		);
+		// More history than the stock has: never fires (a new listing would otherwise always be at its "low").
+		await app.alerts.add(u, { exchange: "NGX", symbol: "GTCO", condition: "new-low", threshold: 500 });
+		assert.equal((await app.alerts.check()).length, 0);
+		await app.close();
+	});
+
+	it("mentions how far holdings sit below their high in the personal digest", async () => {
+		const { app } = await setup();
+		const u = await user(app.db);
+		await app.portfolio.add(u, { symbol: "GTCO", quantity: 10, avgCost: 150 });
+		const body = (await app.digests.userDigest(u))?.paragraphs.join("\n") ?? "";
+		assert.match(body, /NGN holdings are 48\.\d+% below their 1-year high \(worst fall in that time 5\d\.\d+%\)/);
+		await app.close();
 	});
 });

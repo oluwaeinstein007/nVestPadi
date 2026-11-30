@@ -256,6 +256,54 @@ export function capture(
 	};
 }
 
+export interface VsIdeal {
+	sessions: number;
+	from: string;
+	to: string;
+	entry: number;
+	exit: number;
+	/** What the position made, before and after costs, in %. */
+	grossPct: number;
+	netPct: number;
+	/** The cheapest and highest close in the window. */
+	low: { price: number; date: string };
+	high: { price: number; date: string };
+	/** Entry vs the window's cheapest close, in % above it (negative: bought below anything in the window). */
+	entryAboveLowPct: number;
+	/** Share of the window's closes that were above the entry price, 0–100: how good the entry was. */
+	cheaperThanPct: number;
+	best: BestTrade | null;
+	/** Null when the window held no profitable trade after costs. */
+	capture: Capture | null;
+}
+
+/** A position's entry and exit set against the best the window offered. `entry` and `exit` are prices per unit. */
+export function vsIdeal(bars: PriceBar[], entry: number, exit: number, costs: TradingCosts): VsIdeal | null {
+	if (bars.length < 2 || !(entry > 0) || !(exit > 0)) return null;
+	let low = bars[0] as PriceBar;
+	let high = bars[0] as PriceBar;
+	for (const b of bars) {
+		if (b.close < low.close) low = b;
+		if (b.close > high.close) high = b;
+	}
+	const grossPct = ((exit - entry) / entry) * 100;
+	return {
+		sessions: bars.length,
+		from: (bars[0] as PriceBar).date,
+		to: (bars.at(-1) as PriceBar).date,
+		entry,
+		exit,
+		grossPct: round(grossPct, 2),
+		netPct: round(netReturnPct(grossPct, costs), 2),
+		low: { price: low.close, date: low.date },
+		high: { price: high.close, date: high.date },
+		entryAboveLowPct: round(((entry - low.close) / low.close) * 100, 1),
+		cheaperThanPct: round((bars.filter((b) => b.close > entry).length / bars.length) * 100, 0),
+		best: bestTrade(bars),
+		capture: capture("BUY", grossPct, bars, costs),
+	};
+}
+
 export interface HindsightRow {
 	exchange: Exchange;
 	symbol: string;

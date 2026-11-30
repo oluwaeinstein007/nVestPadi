@@ -121,7 +121,13 @@ export class DigestService {
 						(t) =>
 							`${t.currency}: ${money(t.value, t.currency)} · today ${money(t.dayPnl, t.currency)} · total ${money(t.pnl, t.currency)} (${pct(t.pnlPct)})`,
 					)
-					.join("\n")}${top ? `\nBiggest mover: ${top.symbol} ${money(top.dayPnl, top.currency)} today` : ""}`,
+					.join("\n")}${top ? `\nBiggest mover: ${top.symbol} ${money(top.dayPnl, top.currency)} today` : ""}${totals
+					.filter((t) => (t.drawdown?.currentPct ?? 0) >= 5)
+					.map(
+						(t) =>
+							`\n${t.currency} holdings are ${t.drawdown?.currentPct}% below their 1-year high (worst fall in that time ${t.drawdown?.maxPct}%)`,
+					)
+					.join("")}`,
 			);
 		}
 

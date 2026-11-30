@@ -2,6 +2,14 @@
 import { z } from "zod";
 import { costsFor, roundTripPct } from "../../analysis/costs.js";
 import { SETTLEMENT_DAYS, dividendCalendar, dividendSummary } from "../../analysis/dividends.js";
+import {
+	HINDSIGHT_WINDOWS,
+	SCAN_SORTS,
+	hindsightScan,
+	hindsightWindows,
+	rangeVersusTrade,
+	vsIdeal,
+} from "../../analysis/hindsight.js";
 import { callConfidence, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
 import { MIN_TRADES, SIGNAL_DEFAULTS } from "../../analysis/signals.js";
@@ -113,7 +121,47 @@ export function marketRoutes(r: Router, app: App) {
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			report.call ? callConfidence(app.db, exchange, report.call) : null,
 		]);
-		return { report, history, watched, confidence };
+		const costs = costsFor(exchange);
+		const hindsight = {
+			windows: hindsightWindows(history, costs),
+			range: rangeVersusTrade(history.slice(-252)),
+		};
+		return { report, history, watched, confidence, hindsight };
+	});
+
+	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------
+	r.get("/api/hindsight/scan", ({ query }) => {
+		const q = z
+			.object({
+				exchange: exchangeSchema.default("NGX"),
+				window: z.enum(HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]]).default("6M"),
+				sort: z.enum(SCAN_SORTS).default("best"),
+				limit: z.coerce.number().int().min(1).max(200).default(50),
+			})
+			.parse(queryObject(query));
+		const sessions = HINDSIGHT_WINDOWS.find((w) => w.label === q.window)?.sessions ?? 126;
+		return hindsightScan(app.db, q.exchange, { sessions, sort: q.sort, limit: q.limit }).then((scan) => ({
+			...scan,
+			label: q.window,
+		}));
+	});
+
+	r.get("/api/securities/:exchange/:symbol/vs-ideal", async (ctx) => {
+		const q = z
+			.object({
+				entry: z.coerce.number().positive("Enter the price you paid."),
+				exit: optionalNumber,
+				window: z.enum(HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]]).default("1Y"),
+			})
+			.parse(queryObject(ctx.query));
+		const exchange = exchangeSchema.parse(ctx.params.exchange);
+		const symbol = (ctx.params.symbol as string).toUpperCase();
+		const sessions = HINDSIGHT_WINDOWS.find((w) => w.label === q.window)?.sessions ?? 252;
+		const bars = (await app.db.market.history(exchange, symbol, sessions)).slice(-sessions);
+		const exit = q.exit ?? bars.at(-1)?.close;
+		const result = exit === undefined ? null : vsIdeal(bars, q.entry, exit, costsFor(exchange));
+		if (!result) throw new NotFoundError("Not enough price history to compare against.");
+		return { window: q.window, ...result };
 	});
 
 	// Latest price plus today's intraday candles where the source has them.

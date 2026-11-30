@@ -2,11 +2,13 @@
  * Portfolio tracking: positions with average cost, valued at the latest close.
  * Totals are per currency — NGN and USD positions are never summed together.
  */
+import { costsFor } from "../analysis/costs.js";
+import { type Drawdown, type VsIdeal, maxDrawdown, vsIdeal } from "../analysis/hindsight.js";
 import { analyzeSignals } from "../analysis/signals.js";
 import type { AppMode } from "../config.js";
 import { NotFoundError, PlanLimitError, ValidationError } from "../lib/errors.js";
 import { round } from "../lib/util.js";
-import type { Exchange } from "../markets/types.js";
+import type { Exchange, PriceBar } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
 import type { Holding } from "../storage/repositories/holdings.js";
 import type { User } from "../storage/repositories/users.js";
@@ -29,7 +31,18 @@ export interface Position extends Holding {
 	weightPct: number | null;
 	/** The current BUY/SELL call on this holding, if any (a SELL = consider selling or trimming). */
 	signal: PositionSignal | null;
+	/** The last year of prices set against what this position paid: null without enough history. */
+	hindsight: PositionHindsight | null;
 }
+
+export interface PositionHindsight {
+	/** The position's cost and today's price against the best buy-then-sell of the last year. */
+	vsIdeal: VsIdeal;
+	drawdown: Drawdown;
+}
+
+/** Sessions of history used for a position's hindsight figures (about a year). */
+const HINDSIGHT_SESSIONS = 252;
 
 export interface PositionSignal {
 	side: "BUY" | "SELL";
@@ -50,6 +63,11 @@ export interface PortfolioTotals {
 	pnlPct: number | null;
 	dayPnl: number;
 	positions: number;
+	/**
+	 * Fall from the portfolio's best day to its worst since, over the last year, valuing today's holdings at each
+	 * day's closes (what these positions would have done, not the user's own history). Null with under a month of data.
+	 */
+	drawdown: Drawdown | null;
 }
 
 export interface Portfolio {
@@ -71,8 +89,11 @@ export class PortfolioService {
 
 	async get(user: User): Promise<Portfolio> {
 		const holdings = await this.db.holdings.list(user.id);
+		const histories = new Map<number, PriceBar[]>();
 		const positions: Position[] = await Promise.all(
 			holdings.map(async (h) => {
+				const bars = await this.db.market.history(h.exchange, h.symbol, 730);
+				histories.set(h.id, bars);
 				const quote = await this.db.market.latestQuote(h.exchange, h.symbol);
 				const security = quote ?? (await this.db.market.getSecurity(h.exchange, h.symbol));
 				const cost = round(h.quantity * h.avgCost, 2);
@@ -91,7 +112,8 @@ export class PortfolioService {
 					pnlPct: pnl !== null && cost > 0 ? round((pnl / cost) * 100, 2) : null,
 					dayPnl: quote?.change != null ? round(h.quantity * quote.change, 2) : null,
 					weightPct: null,
-					signal: await this.signal(h.exchange, h.symbol),
+					signal: this.signal(bars),
+					hindsight: hindsightFor(h.exchange, bars, h.avgCost, quote?.close ?? null),
 				};
 			}),
 		);
@@ -106,6 +128,7 @@ export class PortfolioService {
 				pnlPct: null,
 				dayPnl: 0,
 				positions: 0,
+				drawdown: null,
 			};
 			t.value += p.value ?? p.cost;
 			t.cost += p.cost;
@@ -121,6 +144,13 @@ export class PortfolioService {
 			t.dayPnl = round(t.dayPnl, 2);
 			t.pnlPct = t.cost > 0 ? round((t.pnl / t.cost) * 100, 2) : null;
 		}
+		for (const t of totals.values()) {
+			t.drawdown = portfolioDrawdown(
+				positions
+					.filter((p) => p.currency === t.currency)
+					.map((p) => ({ quantity: p.quantity, bars: (histories.get(p.id) ?? []).slice(-HINDSIGHT_SESSIONS) })),
+			);
+		}
 		for (const p of positions) {
 			const total = totals.get(p.currency)?.value ?? 0;
 			p.weightPct = total > 0 ? round(((p.value ?? p.cost) / total) * 100, 1) : null;
@@ -129,8 +159,7 @@ export class PortfolioService {
 		return { positions, totals: [...totals.values()] };
 	}
 
-	private async signal(exchange: Exchange, symbol: string): Promise<PositionSignal | null> {
-		const bars = await this.db.market.history(exchange, symbol, 730);
+	private signal(bars: PriceBar[]): PositionSignal | null {
 		if (bars.length < MIN_HISTORY) return null;
 		const { call } = analyzeSignals(bars);
 		if (!call) return null;
@@ -189,4 +218,39 @@ export class PortfolioService {
 	async remove(user: User, id: number): Promise<void> {
 		if (!(await this.db.holdings.delete(user.id, id))) throw new NotFoundError("Position not found");
 	}
+}
+
+function hindsightFor(
+	exchange: Exchange,
+	allBars: PriceBar[],
+	avgCost: number,
+	price: number | null,
+): PositionHindsight | null {
+	const bars = allBars.slice(-HINDSIGHT_SESSIONS);
+	if (bars.length < 30 || price === null) return null;
+	const ideal = vsIdeal(bars, avgCost, price, costsFor(exchange));
+	return ideal ? { vsIdeal: ideal, drawdown: maxDrawdown(bars) } : null;
+}
+
+/**
+ * Today's holdings valued at each past day's closes, then the worst fall from a high. A position with no price yet on
+ * a day is carried at its earliest known close, and one that has stopped trading at its last close.
+ */
+export function portfolioDrawdown(legs: { quantity: number; bars: PriceBar[] }[]): Drawdown | null {
+	const held = legs.filter((l) => l.bars.length);
+	if (!held.length) return null;
+	const dates = [...new Set(held.flatMap((l) => l.bars.map((b) => b.date)))].sort();
+	if (dates.length < 20) return null;
+	const cursors = held.map(() => 0);
+	const series = dates.map((date) => {
+		let value = 0;
+		for (const [i, leg] of held.entries()) {
+			let at = cursors[i] as number;
+			while (at + 1 < leg.bars.length && (leg.bars[at + 1] as PriceBar).date <= date) at++;
+			cursors[i] = at;
+			value += leg.quantity * (leg.bars[at] as PriceBar).close;
+		}
+		return { date, close: value };
+	});
+	return maxDrawdown(series);
 }
