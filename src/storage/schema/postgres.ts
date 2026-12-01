@@ -262,4 +262,83 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	);
 	CREATE INDEX idx_market_events_kind ON market_events (kind, date);
 	`,
+
+	// 6 — v3.8: per-stock community (SQLite migration 8)
+	`
+	CREATE TABLE posts (
+		id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		exchange   TEXT NOT NULL,
+		symbol     TEXT NOT NULL,
+		stance     TEXT NOT NULL DEFAULT 'neutral' CHECK (stance IN ('bullish', 'bearish', 'neutral')),
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_posts_symbol ON posts (exchange, symbol, created_at);
+	CREATE INDEX idx_posts_created ON posts (created_at);
+	CREATE INDEX idx_posts_user ON posts (user_id, created_at);
+
+	CREATE TABLE comments (
+		id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_comments_post ON comments (post_id, created_at);
+	CREATE INDEX idx_comments_user ON comments (user_id, created_at);
+
+	CREATE TABLE post_likes (
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		PRIMARY KEY (post_id, user_id)
+	);
+
+	CREATE TABLE reports (
+		id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		kind        TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+		target_id   INTEGER NOT NULL,
+		user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		reason      TEXT,
+		created_at  TEXT NOT NULL DEFAULT (${NOW}),
+		resolved_at TEXT,
+		UNIQUE (kind, target_id, user_id)
+	);
+	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
+	`,
+
+	// 7 — v3.8: market news (SQLite migration 9)
+	`
+	CREATE TABLE news_items (
+		id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		url_hash     TEXT NOT NULL UNIQUE,
+		url          TEXT NOT NULL,
+		title        TEXT NOT NULL,
+		source       TEXT NOT NULL,
+		market       TEXT NOT NULL,
+		snippet      TEXT,
+		published_at TEXT NOT NULL,
+		fetched_at   TEXT NOT NULL DEFAULT (${NOW}),
+		sentiment    DOUBLE PRECISION NOT NULL
+	);
+	CREATE INDEX idx_news_published ON news_items (published_at);
+	CREATE INDEX idx_news_market ON news_items (market, published_at);
+
+	CREATE TABLE news_links (
+		news_id      INTEGER NOT NULL REFERENCES news_items (id) ON DELETE CASCADE,
+		exchange     TEXT NOT NULL,
+		symbol       TEXT NOT NULL,
+		published_at TEXT NOT NULL,
+		PRIMARY KEY (news_id, exchange, symbol)
+	);
+	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
+	`,
+
+	// 8 — v3.8: context factors stored with each logged signal (SQLite migration 10)
+	`
+	ALTER TABLE signal_log ADD COLUMN factors TEXT;
+	`,
 ];

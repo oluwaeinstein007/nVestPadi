@@ -1,5 +1,15 @@
 # Upgrading
 
+## v3.6 → v3.8 (community, news and context factors)
+
+Migrates automatically (SQLite schema 10, PostgreSQL 8): new tables `posts`, `comments`, `post_likes`, `reports`, `news_items`, `news_links`, and `signal_log.factors`.
+
+- **News** is collected every 20 minutes by `serve --sync-every` (turn off with `NEWS=false`, or read only some publishers with `NEWS_SOURCES=nairametrics,businessday`). It needs outbound access to the publishers' RSS feeds and Yahoo Finance; a feed that fails is skipped and logged. `nvest news --sync` collects once by hand.
+- **Community** is on for every account. In cloud mode a confirmed email is needed to post. Admins review reported posts under the community card's "Review queue".
+- **Signals logged before this release** have no context readings; they simply don't count towards the evidence. Nothing about displayed chances changes until a factor clears the evidence bar on live results (30+ finished signals on each side).
+- `GET /api/securities/:exchange/:symbol` now also returns `outlook` (context notes), and `/api/signals` ideas carry `factors` and `outlook`. `GET /api/status` reports `features.news`.
+- Terms and Privacy gained community and news paragraphs. They are still AI-drafted: have them reviewed before running a hosted service.
+
 ## v3.5 → v3.6 (fuller dividend coverage)
 
 Migrates automatically (SQLite schema 6, PostgreSQL 4: adds `disclosures.transcribed_at`).

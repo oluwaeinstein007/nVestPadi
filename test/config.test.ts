@@ -3,6 +3,14 @@ import { describe, it } from "node:test";
 import { ConfigError, DEFAULT_US_SYMBOLS, describeDatabase, parseConfig } from "../src/config.js";
 
 describe("config", () => {
+	it("limits news to the feeds named in NEWS_SOURCES and warns about unknown ones", () => {
+		assert.equal(parseConfig({}).newsSources, null);
+		const c = parseConfig({ NEWS_SOURCES: "Nairametrics, coindesk,nope" });
+		assert.deepEqual(c.newsSources, ["nairametrics", "coindesk", "nope"]);
+		assert.ok(c.warnings.some((w) => /unknown feeds \(nope\)/.test(w)));
+		assert.equal(parseConfig({ NEWS: "false" }).news, false);
+	});
+
 	it("works with an empty environment", () => {
 		const c = parseConfig({});
 		assert.equal(c.ai, null);

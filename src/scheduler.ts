@@ -5,6 +5,7 @@
  * - history backfill for symbols with too little data, after each sync
  * - daily digests (checked every minute, idempotent per day)
  * - NGX filings and dividends (every 30 minutes)
+ * - market news from publisher feeds (every 20 minutes)
  * - Telegram bot delivery: webhook when APP_URL is https and a secret is set,
  *   otherwise long polling
  */
@@ -126,6 +127,26 @@ export class Scheduler {
 		void tick();
 		this.timers.push(setInterval(() => void tick(), everyMinutes * 60_000));
 		logger.info(`scheduler: NGX filings and dividends every ${everyMinutes} min`);
+	}
+
+	/** Collect market news now and every `everyMinutes`. */
+	startNews(everyMinutes = 20) {
+		let running = false;
+		const tick = async () => {
+			if (running) return;
+			running = true;
+			try {
+				const r = await this.app.news.sync();
+				if (r.stories) logger.info("market news synced", { ...r });
+			} catch (err) {
+				logger.warn("market news sync failed", { error: errorMessage(err) });
+			} finally {
+				running = false;
+			}
+		};
+		void tick();
+		this.timers.push(setInterval(() => void tick(), everyMinutes * 60_000));
+		logger.info(`scheduler: market news every ${everyMinutes} min`);
 	}
 
 	/** Connect the Telegram bot (webhook or polling). */

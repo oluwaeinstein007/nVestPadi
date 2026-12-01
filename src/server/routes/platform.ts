@@ -33,6 +33,7 @@ export function platformRoutes(r: Router, app: App) {
 			ai: app.ai ? { provider: app.ai.name, chatModel: app.ai.chatModel } : null,
 			search: app.kb.enabled,
 			billing: app.billing.enabled,
+			news: app.config.news,
 		},
 		data: { lastPriceDate: (await app.db.stats()).lastPriceDate },
 		markets: EXCHANGES.map((id) => ({ id, name: MARKET_NAMES[id], currency: CURRENCY[id] })),

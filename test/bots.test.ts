@@ -146,6 +146,36 @@ describe("chat bot", () => {
 		assert.match(signals, /Not investment advice/);
 	});
 
+	it("shows headlines for a ticker or a market, with a tone dot and the link", async () => {
+		const { app } = await setup();
+		assert.match((await app.bots.handleText("/news gtco", dm())) ?? "", /No recent headlines/);
+		await app.db.news.save(
+			{
+				urlHash: "h1",
+				url: "https://example.com/gtco-profit",
+				title: "GTCO profit jumps as dividend rises",
+				source: "Nairametrics",
+				market: "NGX",
+				snippet: null,
+				publishedAt: "2026-11-30 10:00:00",
+				sentiment: 0.8,
+			},
+			[{ exchange: "NGX", symbol: "GTCO" }],
+		);
+		const one = (await app.bots.handleText("/news gtco", dm())) ?? "";
+		assert.match(one, /\*\*GTCO news\*\*/);
+		assert.match(
+			one,
+			/🟢 GTCO profit jumps as dividend rises\nNairametrics · 2026-11-30 · https:\/\/example.com\/gtco-profit/,
+		);
+		assert.match(one, /not advice/);
+		assert.match(
+			(await app.bots.handleText("/news ngx", dm())) ?? "",
+			/\*\*Nigerian Exchange news\*\*\n🟢 GTCO profit/,
+		);
+		assert.match((await app.bots.handleText("/news nosuchticker", dm())) ?? "", /not found/i);
+	});
+
 	it("links a Telegram DM with a one-time token and scopes commands to that account", async () => {
 		const { app } = await setup();
 		const u = await user(app.db);
