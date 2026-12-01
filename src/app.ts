@@ -130,7 +130,10 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		config.newsSources.includes(YAHOO_SOURCE),
 	);
 	const funding = new FundingService(db);
-	const insiders = new InsiderService(db, config.secUserAgent);
+	// Stocks discovered through CEO/CFO buying get two years of history, so the insider rule can judge them.
+	const insiders = new InsiderService(db, config.secUserAgent, undefined, undefined, (symbol) =>
+		market.loadHistory(symbol, { exchange: "US", range: "2y" }),
+	);
 	const payouts = new PayoutService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);

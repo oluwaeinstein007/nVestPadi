@@ -19,6 +19,7 @@ import { fetchNgxHistory, fetchNgxSnapshot } from "../markets/ngx.js";
 import { EXCHANGES, type Exchange, type MarketSnapshot, type PriceBar } from "../markets/types.js";
 import { type YahooRange, fetchCryptoHistory, fetchUsHistory, fetchUsSnapshot } from "../markets/yahoo.js";
 import type { Database } from "../storage/database.js";
+import { discoveredSymbols } from "./insiderService.js";
 import type { KnowledgeBase } from "./knowledgeBase.js";
 
 export interface SyncResult {
@@ -64,7 +65,10 @@ export class MarketService {
 		} else if (exchange === "CRYPTO") {
 			snapshot = await this.options.coingecko.snapshot(100);
 		} else {
-			const symbols = options.symbols?.length ? options.symbols.map((s) => s.toUpperCase()) : this.options.usSymbols;
+			// The configured stocks, plus any brought in by a recent CEO/CFO purchase (see InsiderService).
+			const symbols = options.symbols?.length
+				? options.symbols.map((s) => s.toUpperCase())
+				: [...new Set([...this.options.usSymbols, ...(await discoveredSymbols(this.db))])];
 			const result = await fetchUsSnapshot(symbols);
 			snapshot = result;
 			failed = result.failed;

@@ -23,6 +23,8 @@ export interface InsiderPurchase {
 	title: string;
 	/** Dollars spent in the filing's open-market purchases. */
 	value: number;
+	/** Average price paid per share (null when not given). */
+	price: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -90,6 +92,7 @@ export function parseForm4(xml: string, filed: string): InsiderPurchase | null {
 		text(rel, "officerTitle") ||
 		[flag("isDirector") ? "Director" : "", flag("isTenPercentOwner") ? "10%" : ""].filter(Boolean).join(", ");
 	let value = 0;
+	let shareCount = 0;
 	let traded = "";
 	$("nonDerivativeTable nonDerivativeTransaction").each((_, t) => {
 		const tx = $(t);
@@ -99,11 +102,20 @@ export function parseForm4(xml: string, filed: string): InsiderPurchase | null {
 		const price = Number(text(tx, "transactionPricePerShare value"));
 		if (!(shares > 0 && price > 0)) return;
 		value += shares * price;
+		shareCount += shares;
 		const date = text(tx, "transactionDate value").slice(0, 10);
 		if (date > traded) traded = date;
 	});
 	if (!symbol || value <= 0) return null;
-	return { symbol, filed, traded: traded || filed, insider, title, value: Math.round(value) };
+	return {
+		symbol,
+		filed,
+		traded: traded || filed,
+		insider,
+		title,
+		value: Math.round(value),
+		price: Math.round((value / shareCount) * 100) / 100,
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -135,7 +147,7 @@ export function parseOpenInsider(html: string): InsiderPurchase[] {
 		.map((_, c) => $(c).text().replace(/\s+/g, " ").trim())
 		.get();
 	const col = (name: string) => head.indexOf(name);
-	const [FILED, TRADED, TICKER, INSIDER, TITLE, TYPE, VALUE] = [
+	const [FILED, TRADED, TICKER, INSIDER, TITLE, TYPE, VALUE, PRICE] = [
 		"Filing Date",
 		"Trade Date",
 		"Ticker",
@@ -143,6 +155,7 @@ export function parseOpenInsider(html: string): InsiderPurchase[] {
 		"Title",
 		"Trade Type",
 		"Value",
+		"Price",
 	].map(col);
 	if ([FILED, TICKER, TYPE, VALUE].some((i) => i === undefined || i < 0)) return [];
 	const out: InsiderPurchase[] = [];
@@ -154,6 +167,7 @@ export function parseOpenInsider(html: string): InsiderPurchase[] {
 		const at = (i: number | undefined) => (i === undefined || i < 0 ? "" : (td[i] ?? ""));
 		if (!at(TYPE).startsWith("P")) return;
 		const value = Number(at(VALUE).replace(/[$,+]/g, ""));
+		const price = Number(at(PRICE).replace(/[$,+]/g, ""));
 		const symbol = at(TICKER).toUpperCase();
 		if (!symbol || !(value > 0)) return;
 		out.push({
@@ -163,6 +177,7 @@ export function parseOpenInsider(html: string): InsiderPurchase[] {
 			insider: at(INSIDER),
 			title: at(TITLE),
 			value,
+			price: price > 0 ? price : null,
 		});
 	});
 	return out;
