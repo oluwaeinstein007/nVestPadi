@@ -19,18 +19,14 @@
  *   a profit after costs, and the random baseline is held to the same bar
  * A SELL is scored the same way, mirrored: it succeeds when the price falls by more than the costs.
  *
- * Which signal rules: `breakoutStrategy` (a new 50-session closing high above
- * the 200-day average). It was chosen by replaying four rule sets on ~10 years
- * of NGX, US and crypto history, picking on data before Nov 2023 and checking
- * on the three years after. Only NGX breakout BUYs beat a random entry in both
- * periods (~58–61% vs ~47–49% reaching a profit). The older indicator vote
- * (`compositeStrategy`) did no better than chance anywhere; US, crypto and
- * SELL signals showed no reliable edge with any rule set. That's why every
- * call carries its own measured record and the random baseline next to it.
+ * Which rules: each market's rule, its exits and the evidence behind it live in `rules.ts`; `edge.ts` keeps
+ * checking whether it still beats a random entry. This module replays whatever rule it's given. The random baseline
+ * is a trade opened at every session (one at a time) and closed by the same stop, target and time limit.
  */
 import { round } from "../lib/util.js";
 import type { PriceBar } from "../markets/types.js";
 import { type TradingCosts, costsFor, netReturnPct, roundTripPct } from "./costs.js";
+import type { SignalContext, SignalRule } from "./rules.js";
 import { type TradingSignal, atr, bollingerBands, generateSignals, macd, rsi, sma } from "./technicalAnalysis.js";
 
 export type Side = "BUY" | "SELL";
@@ -82,9 +78,12 @@ export interface TrackRecord {
 	avgWinPct: number | null;
 	avgLossPct: number | null;
 	avgSessions: number | null;
-	/** % of all `horizon`-session windows that moved the signal's way by more than costs — the "coin flip" to beat. */
+	/**
+	 * % of random entries (one opened every session, one at a time, closed by the same stop, target and time limit)
+	 * that made money after costs — the "coin flip" to beat.
+	 */
 	baseRate: number | null;
-	/** Average move of those windows after costs, signed the signal's way (what a random entry earned). */
+	/** Average return of those random entries after costs, signed the signal's way. */
 	baseAvgPct: number | null;
 	from: string | null;
 	to: string | null;
@@ -105,6 +104,8 @@ export interface SignalAnalysis {
 	/** Most recent trades of both sides (newest last), for chart markers and the UI. */
 	trades: BacktestTrade[];
 	rules: { horizon: number; stopAtr: number; targetAtr: number; minTrades: number };
+	/** Random-entry trades with the same exits, per side (the baseline the track records are compared with). */
+	baseline: { BUY: BacktestTrade[]; SELL: BacktestTrade[] };
 }
 
 export interface SignalOptions {
@@ -118,14 +119,15 @@ export interface SignalOptions {
 	freshness?: number;
 	/** How many of the most recent trades to return (default 40). */
 	maxTrades?: number;
-	/** Signal rules to replay (defaults to the app's strategy). */
+	/** The rule to replay: its strategy and exits (explicit options above override the exits). */
+	rule?: SignalRule;
+	/** Data beyond prices the rule needs (e.g. funding). */
+	context?: SignalContext;
+	/** Signal rules to replay, overriding the rule's strategy (research and tests). */
 	strategy?: (bars: PriceBar[]) => TradingSignal[];
 	/** Trading costs (defaults to the configured costs for the bars' market). */
 	costs?: TradingCosts;
 }
-
-/** Identifies the rules a logged signal was produced by, so a rule change starts a fresh live record. */
-export const SIGNAL_RULE = "breakout-50/200";
 
 export const SIGNAL_DEFAULTS = { horizon: 20, stopAtr: 2, targetAtr: 3, freshness: 3 } as const;
 /** Below this many closed trades a success rate is shown but flagged as unreliable. */
@@ -133,10 +135,10 @@ export const MIN_TRADES = 5;
 /** Sessions before the default strategy can fire (it needs the 200-day average). */
 const WARMUP = 200;
 /**
- * Fewer random-entry windows than this make a security's own baseline meaningless (33 windows in one uptrend can all
- * be winners), so it's left out and callers fall back to the market-wide baseline.
+ * Fewer random-entry trades than this make a security's own baseline meaningless (a dozen trades in one uptrend can
+ * all be winners), so it's left out and callers fall back to the market-wide baseline.
  */
-const MIN_BASE_WINDOWS = 60;
+const MIN_BASE_WINDOWS = 10;
 /** Stops closer than this share of the price get swamped by ordinary daily noise. */
 const MIN_STOP_PCT = 0.02;
 
@@ -261,9 +263,10 @@ export function compositeStrategy(bars: PriceBar[]): TradingSignal[] {
 }
 
 export function analyzeSignals(bars: PriceBar[], options: SignalOptions = {}): SignalAnalysis {
-	const horizon = options.horizon ?? SIGNAL_DEFAULTS.horizon;
-	const stopAtr = options.stopAtr ?? SIGNAL_DEFAULTS.stopAtr;
-	const targetAtr = options.targetAtr ?? SIGNAL_DEFAULTS.targetAtr;
+	const exits = options.rule?.exits ?? SIGNAL_DEFAULTS;
+	const horizon = options.horizon ?? exits.horizon;
+	const stopAtr = options.stopAtr ?? exits.stopAtr;
+	const targetAtr = options.targetAtr ?? exits.targetAtr;
 	const freshness = options.freshness ?? SIGNAL_DEFAULTS.freshness;
 	const costs = options.costs ?? (bars[0] ? costsFor(bars[0].exchange) : { buyPct: 0, sellPct: 0 });
 
@@ -271,7 +274,12 @@ export function analyzeSignals(bars: PriceBar[], options: SignalOptions = {}): S
 	const highs = bars.map((b) => b.high ?? b.close);
 	const lows = bars.map((b) => b.low ?? b.close);
 	const atrLine = atr(highs, lows, closes, 14);
-	const signals = (options.strategy ?? breakoutStrategy)(bars).filter(actionable);
+	const strategy =
+		options.strategy ??
+		(options.rule
+			? (b: PriceBar[]) => (options.rule as SignalRule).strategy(b, options.context ?? {})
+			: breakoutStrategy);
+	const signals = strategy(bars).filter(actionable);
 
 	const rules = { horizon, stopAtr, targetAtr, minTrades: MIN_TRADES };
 	const levels = (side: Side, entry: number, i: number) => {
@@ -287,9 +295,24 @@ export function analyzeSignals(bars: PriceBar[], options: SignalOptions = {}): S
 
 	const buy = simulate("BUY", bars, signals, levels, horizon, costs);
 	const sell = simulate("SELL", bars, signals, levels, horizon, costs);
+	// The coin flip to beat: a trade opened at every session (one at a time), closed by the same stop, target and
+	// time limit. Holding a random entry to the same exits keeps a rule's tight target or wide stop from passing
+	// for skill.
+	const every = (side: Side) => bars.map((_, i) => ({ index: i, signal: side, strength: "moderate", reason: "" }));
+	const randomTrades = (side: Side) =>
+		simulate(
+			side,
+			bars,
+			every(side).filter((s) => s.index >= warmup(bars, horizon)) as TradingSignal[],
+			levels,
+			horizon,
+			costs,
+			false,
+		);
+	const baseline = { BUY: randomTrades("BUY"), SELL: randomTrades("SELL") };
 	const track = {
-		BUY: summarize("BUY", buy, bars, horizon, costs),
-		SELL: summarize("SELL", sell, bars, horizon, costs),
+		BUY: summarize("BUY", buy, baseline.BUY, bars, horizon, costs),
+		SELL: summarize("SELL", sell, baseline.SELL, bars, horizon, costs),
 	};
 
 	// Current call: the latest actionable signal in the last `freshness` sessions.
@@ -312,7 +335,12 @@ export function analyzeSignals(bars: PriceBar[], options: SignalOptions = {}): S
 	const trades = [...buy, ...sell]
 		.sort((a, b) => a.entryDate.localeCompare(b.entryDate))
 		.slice(-(options.maxTrades ?? 40));
-	return { call, track, trades, rules };
+	return { call, track, trades, rules, baseline };
+}
+
+/** Sessions the default strategy needs before it can fire; random entries start from the same point. */
+function warmup(bars: PriceBar[], horizon: number): number {
+	return bars.length > WARMUP + horizon ? WARMUP : 26;
 }
 
 function plan(side: Side, entry: number, lv: { stop: number; target: number }, horizon: number): TradePlan {
@@ -335,6 +363,7 @@ function simulate(
 	levels: (side: Side, entry: number, i: number) => { stop: number; target: number } | null,
 	horizon: number,
 	costs: TradingCosts,
+	oppositeExits = true,
 ): BacktestTrade[] {
 	const bySide = new Map<number, Side>();
 	for (const s of signals) bySide.set(s.index, s.signal as Side);
@@ -356,7 +385,14 @@ function simulate(
 			continue;
 		}
 
-		const exit = findExit(side, bars, entryIdx, lv, horizon, (j) => bySide.has(j) && bySide.get(j) !== side);
+		const exit = findExit(
+			side,
+			bars,
+			entryIdx,
+			lv,
+			horizon,
+			(j) => oppositeExits && bySide.has(j) && bySide.get(j) !== side,
+		);
 		const last = bars.length - 1;
 		const exitIdx = exit?.idx ?? last;
 		const exitPrice = exit?.price ?? (bars[last] as PriceBar).close;
@@ -432,6 +468,7 @@ export function findExit(
 function summarize(
 	side: Side,
 	all: BacktestTrade[],
+	random: BacktestTrade[],
 	bars: PriceBar[],
 	horizon: number,
 	costs: TradingCosts,
@@ -442,17 +479,11 @@ function summarize(
 	const grossWins = closed.filter((t) => t.returnPct > 0).length;
 	const avg = (list: number[]) => (list.length ? round(list.reduce((a, b) => a + b, 0) / list.length, 2) : null);
 
-	// Base rate over the stretch signals could fire in: breakouts need the 200-day average.
-	const start = bars.length > WARMUP + horizon ? WARMUP : 26;
-	let windows = 0;
-	let favourable = 0;
-	let moveSum = 0;
-	for (let i = start; i + horizon < bars.length; i++) {
-		const net = netReturnPct(movePct(side, (bars[i] as PriceBar).close, (bars[i + horizon] as PriceBar).close), costs);
-		windows++;
-		moveSum += net;
-		if (net > 0) favourable++;
-	}
+	const start = warmup(bars, horizon);
+	const randomClosed = random.filter((t) => t.exitReason !== "open");
+	const windows = randomClosed.length;
+	const favourable = randomClosed.filter((t) => t.netReturnPct > 0).length;
+	const moveSum = randomClosed.reduce((a, t) => a + t.netReturnPct, 0);
 
 	return {
 		side,

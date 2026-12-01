@@ -13,7 +13,8 @@ import {
 } from "../../analysis/hindsight.js";
 import { callConfidence, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
-import { MIN_TRADES, SIGNAL_DEFAULTS } from "../../analysis/signals.js";
+import { ruleFor } from "../../analysis/rules.js";
+import { MIN_TRADES } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { rateLimiter } from "../../lib/rateLimit.js";
@@ -75,7 +76,7 @@ export function marketRoutes(r: Router, app: App) {
 				costs: Object.fromEntries(
 					EXCHANGES.map((e) => [e, { ...costsFor(e), roundTripPct: Number(roundTripPct(costsFor(e)).toFixed(2)) }]),
 				),
-				rules: { ...SIGNAL_DEFAULTS, minTrades: MIN_TRADES },
+				rules: Object.fromEntries(EXCHANGES.map((e) => [e, { ...ruleInfo(e), minTrades: MIN_TRADES }])),
 			};
 			records.set(key, { at: Date.now(), data });
 			return data;
@@ -117,17 +118,20 @@ export function marketRoutes(r: Router, app: App) {
 	r.get("/api/securities/:exchange/:symbol", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const report = await app.market.report(ctx.params.symbol as string, exchange);
-		const [history, watched, confidence] = await Promise.all([
+		const [history, watched, confidence, summary] = await Promise.all([
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			report.call ? callConfidence(app.db, exchange, report.call) : null,
+			signalSummary(app.db, exchange),
 		]);
+		// Whether the market's rule still beats a random entry, per side (see analysis/edge.ts).
+		const edge = { BUY: summary.BUY.edge, SELL: summary.SELL.edge, rule: ruleInfo(exchange) };
 		const costs = costsFor(exchange);
 		const hindsight = {
 			windows: hindsightWindows(history, costs),
 			range: rangeVersusTrade(history.slice(-252)),
 		};
-		return { report, history, watched, confidence, hindsight };
+		return { report, history, watched, confidence, hindsight, edge };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------
@@ -188,7 +192,7 @@ export function marketRoutes(r: Router, app: App) {
 			ideas: await signalIdeas(app.db, q.exchange, q),
 			market: await signalSummary(app.db, q.exchange),
 			rules: {
-				...SIGNAL_DEFAULTS,
+				...ruleInfo(q.exchange),
 				minTrades: MIN_TRADES,
 				costPct: Number(roundTripPct(costsFor(q.exchange)).toFixed(2)),
 			},
@@ -286,4 +290,10 @@ export function marketRoutes(r: Router, app: App) {
 		if (!(await app.alerts.remove(ctx.user, Number(ctx.params.id)))) throw new NotFoundError("Alert not found");
 		return { removed: Number(ctx.params.id) };
 	});
+}
+
+/** What the UI shows about a market's signal rule. */
+function ruleInfo(exchange: Exchange) {
+	const rule = ruleFor(exchange);
+	return { id: rule.id, name: rule.name, summary: rule.summary, ...rule.exits };
 }

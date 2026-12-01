@@ -8,6 +8,7 @@
  * - CRYPTO: CoinGecko (top coins by market cap, daily closes) + Yahoo (daily candles)
  */
 import { type SecurityReport, buildReport } from "../analysis/report.js";
+import { loadContext } from "../analysis/signalContext.js";
 import { NotFoundError } from "../lib/errors.js";
 import { HttpError } from "../lib/http.js";
 import { errorMessage, logger } from "../lib/logger.js";
@@ -264,7 +265,7 @@ export class MarketService {
 		const bars = await this.ensureHistory(target.exchange, target.symbol);
 		const security = await this.db.market.getSecurity(target.exchange, target.symbol);
 		if (!security || bars.length === 0) throw new SymbolNotFoundError(target.symbol, target.exchange);
-		return buildReport(security, bars);
+		return buildReport(security, bars, await loadContext(this.db, target.exchange, target.symbol));
 	}
 }
 

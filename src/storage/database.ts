@@ -8,6 +8,7 @@ import type { Dialect, Param, Row, SqlDriver } from "./driver.js";
 import { PostgresDriver } from "./postgresDriver.js";
 import { AlertRepository } from "./repositories/alerts.js";
 import { DisclosureRepository } from "./repositories/disclosures.js";
+import { EventRepository } from "./repositories/events.js";
 import { HoldingsRepository } from "./repositories/holdings.js";
 import { JobStateRepository } from "./repositories/jobState.js";
 import { KnowledgeLedger } from "./repositories/knowledge.js";
@@ -32,6 +33,7 @@ export class Database {
 	readonly jobs = new JobStateRepository(this);
 	readonly signals = new SignalLogRepository(this);
 	readonly disclosures = new DisclosureRepository(this);
+	readonly events = new EventRepository(this);
 	private closed = false;
 
 	private constructor(private readonly driver: SqlDriver) {}

@@ -252,4 +252,19 @@ export const SQLITE_MIGRATIONS: string[] = [
 	`
 	ALTER TABLE disclosures ADD COLUMN transcribed_at TEXT;
 	`,
+
+	// 7 — v3.7: data beyond prices that signal rules use (crypto futures funding, insider purchases), per day
+	`
+	CREATE TABLE market_events (
+		exchange TEXT NOT NULL,
+		symbol   TEXT NOT NULL,
+		kind     TEXT NOT NULL,
+		date     TEXT NOT NULL,
+		-- What distinguishes several events of one kind on one day (e.g. which insider bought); '' if nothing.
+		detail   TEXT NOT NULL DEFAULT '',
+		value    REAL NOT NULL,
+		PRIMARY KEY (exchange, symbol, kind, date, detail)
+	);
+	CREATE INDEX idx_market_events_kind ON market_events (kind, date);
+	`,
 ];

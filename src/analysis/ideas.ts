@@ -12,7 +12,10 @@ import { isoDate, round } from "../lib/util.js";
 import type { Exchange, Quote } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
 import { type Confidence, type WinCount, estimateConfidence } from "./confidence.js";
-import { MIN_TRADES, SIGNAL_RULE, type Side, type SignalCall, type TrackRecord, analyzeSignals } from "./signals.js";
+import { type EdgeCheck, type EdgeStatus, checkEdge, clusteredEdge } from "./edge.js";
+import { ruleFor } from "./rules.js";
+import { analyzeStored } from "./signalContext.js";
+import { type BacktestTrade, MIN_TRADES, type Side, type SignalCall, type TrackRecord } from "./signals.js";
 
 export interface SignalIdea {
 	exchange: Exchange;
@@ -27,10 +30,12 @@ export interface SignalIdea {
 	/** Win rate minus the base rate (the market's when the history is short), in points; null without a record. */
 	edge: number | null;
 	/**
-	 * backed: enough past signals and better than a random entry.
-	 * thin: too few past signals to judge. weak: enough, but no better than random.
+	 * backed: the market's rule has a proven edge for this side, and this security has enough past signals that beat
+	 * a random entry. thin: too few past signals to judge. weak: no proven edge, or no better than random here.
 	 */
 	evidence: "backed" | "thin" | "weak";
+	/** Whether the rule behind the call still beats a random entry across the market (see `edge.ts`). */
+	marketEdge: EdgeStatus;
 	/** Estimated chance of profit after costs, from this security's record, the market's and live results. */
 	confidence: Confidence;
 }
@@ -51,10 +56,13 @@ export interface MarketTrack {
 	baseRate: number | null;
 	baseAvgPct: number | null;
 	/**
-	 * Whether the win rate differs from the random-entry rate by more than chance
-	 * would explain (one-sided binomial z-test at 95%): "better", "worse" or "unclear".
+	 * Whether the rule's trades beat random entries with the same exits by more than chance would explain, with
+	 * trades grouped by month (one-sided, 95%): "better", "worse" or "unclear".
 	 */
 	verdict: "better" | "worse" | "unclear";
+	/** The rule's standing: long-run evidence, re-checked on recent history and live results. */
+	edge: EdgeCheck;
+	rule: { id: string; name: string; summary: string };
 }
 
 /** Histories shorter than this give too few past signals to say anything. */
@@ -72,22 +80,36 @@ async function scan(db: Database, exchange: Exchange): Promise<Scan> {
 	// everything quoted in the last week; a stock that hasn't traded can't have a fresh signal.
 	const since = date ? isoDate(new Date(new Date(`${date}T00:00:00Z`).getTime() - 7 * 86_400_000)) : "";
 	const current = quotes.filter((q) => q.date >= since);
-	const live = await db.signals.outcomes(exchange, SIGNAL_RULE);
+	const rule = ruleFor(exchange);
+	const live = await db.signals.outcomes(exchange, rule.id);
 	const key = `${date}|${JSON.stringify(live)}|${current.map((q) => `${q.symbol}:${q.close}`).join(",")}`;
 	const hit = cache.get(exchange);
 	if (hit?.key === key) return hit;
 
 	const calls: { q: Quote; call: SignalCall }[] = [];
 	const tracks: Record<Side, TrackRecord[]> = { BUY: [], SELL: [] };
+	const trades: Record<Side, BacktestTrade[]> = { BUY: [], SELL: [] };
+	const random: Record<Side, BacktestTrade[]> = { BUY: [], SELL: [] };
 	for (const q of current) {
 		const bars = await db.market.history(q.exchange, q.symbol, 730);
 		if (bars.length < MIN_BARS) continue;
-		const a = analyzeSignals(bars);
-		tracks.BUY.push(a.track.BUY);
-		tracks.SELL.push(a.track.SELL);
+		const a = await analyzeStored(db, exchange, bars, { maxTrades: Number.POSITIVE_INFINITY });
+		for (const side of ["BUY", "SELL"] as Side[]) {
+			tracks[side].push(a.track[side]);
+			trades[side].push(...a.trades.filter((t) => t.side === side));
+			random[side].push(...a.baseline[side]);
+		}
 		if (a.call) calls.push({ q, call: a.call });
 	}
-	const summary = { BUY: combine("BUY", tracks.BUY), SELL: combine("SELL", tracks.SELL) };
+	const summarySide = (side: Side): MarketTrack => {
+		const m = combine(side, tracks[side]);
+		const recent = clusteredEdge(trades[side], random[side]);
+		const edge = checkEdge(side, rule.evidence[side], recent, { ...live[side], baseRate: m.baseRate });
+		const t = recent?.t ?? 0;
+		const verdict = t >= 1.645 && (recent?.excessPct ?? 0) > 0 ? "better" : t <= -1.645 ? "worse" : "unclear";
+		return { ...m, verdict, edge, rule: { id: rule.id, name: rule.name, summary: rule.summary } };
+	};
+	const summary = { BUY: summarySide("BUY"), SELL: summarySide("SELL") };
 	const result = {
 		key,
 		ideas: calls.map(({ q, call }) => toIdea(q, call, summary[call.side], live[call.side])).sort(rank),
@@ -132,10 +154,20 @@ function toIdea(q: Quote, call: SignalCall, market: MarketTrack, live: WinCount)
 		date: q.date,
 		call,
 		edge,
-		evidence: t.trades < MIN_TRADES ? "thin" : (edge ?? 0) > 0 ? "backed" : "weak",
+		evidence: !backedEdge(market.edge.status)
+			? "weak"
+			: t.trades < MIN_TRADES
+				? "thin"
+				: (edge ?? 0) > 0
+					? "backed"
+					: "weak",
+		marketEdge: market.edge.status,
 		confidence,
 	};
 }
+
+/** Statuses under which a rule's calls can be presented as backed by evidence. */
+export const backedEdge = (status: EdgeStatus) => status === "proven" || status === "fading";
 
 /** Confidence for one security's call, given its market's record and the live outcomes so far. */
 export function confidenceFor(own: TrackRecord, market: MarketTrack, live: WinCount): Confidence {
@@ -149,12 +181,15 @@ export function confidenceFor(own: TrackRecord, market: MarketTrack, live: WinCo
 
 /** The confidence for a security's current call (for the security page). */
 export async function callConfidence(db: Database, exchange: Exchange, call: SignalCall): Promise<Confidence> {
-	const [summary, live] = await Promise.all([signalSummary(db, exchange), db.signals.outcomes(exchange, SIGNAL_RULE)]);
+	const [summary, live] = await Promise.all([
+		signalSummary(db, exchange),
+		db.signals.outcomes(exchange, ruleFor(exchange).id),
+	]);
 	return confidenceFor(call.track, summary[call.side], live[call.side]);
 }
 
 /** Trade-weighted results; base rates averaged per security. */
-function combine(side: Side, tracks: TrackRecord[]): MarketTrack {
+function combine(side: Side, tracks: TrackRecord[]): Omit<MarketTrack, "edge" | "rule"> {
 	const trades = tracks.reduce((s, t) => s + t.trades, 0);
 	const wins = tracks.reduce((s, t) => s + t.wins, 0);
 	const returns = tracks.reduce((s, t) => s + (t.avgReturnPct ?? 0) * t.trades, 0);

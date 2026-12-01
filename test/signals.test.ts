@@ -37,7 +37,7 @@ describe("breakout signals", () => {
 	});
 
 	it("scores a breakout that rallies as a win at the target", () => {
-		const a = analyzeSignals(makeBars("GTCO", breakoutSeries(Array(30).fill(1.015))), { maxTrades: 100 });
+		const a = analyzeSignals(makeBars("GTCO", breakoutSeries(Array(60).fill(1.015))), { maxTrades: 100 });
 		const trade = a.trades.find((t) => t.side === "BUY");
 		assert.equal(trade?.exitReason, "target");
 		assert.ok((trade?.returnPct ?? 0) > 0);
@@ -90,8 +90,8 @@ describe("breakout signals", () => {
 		assert.equal(young.call, null);
 	});
 
-	it("leaves out a baseline measured on too few random windows", () => {
-		// 250 rising sessions: only ~30 windows after the 200-day warm-up, every one a winner.
+	it("leaves out a baseline measured on too few random trades", () => {
+		// 250 rising sessions: only a few random trades after the 200-day warm-up, every one a winner.
 		const short = analyzeSignals(
 			makeBars(
 				"WMT",
@@ -99,7 +99,7 @@ describe("breakout signals", () => {
 			),
 		);
 		assert.equal(short.track.BUY.baseRate, null);
-		const long = analyzeSignals(makeBars("GTCO", breakoutSeries(Array(30).fill(1.015))));
+		const long = analyzeSignals(makeBars("GTCO", breakoutSeries(Array(60).fill(1.015))));
 		assert.ok(long.track.BUY.baseRate !== null);
 	});
 
