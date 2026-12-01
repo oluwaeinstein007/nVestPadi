@@ -2926,3 +2926,6 @@ h2 {
 .record a {
 	color: var(--brand);
 }
+.stat-value.small-value {
+	font-size: 18px;
+}

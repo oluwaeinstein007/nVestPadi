@@ -19,7 +19,7 @@ Daily market data · plain-English technical reports · buy/sell signals with a 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="public/img/dashboard-dark.webp" />
-  <img src="public/img/dashboard-light.webp" alt="nVestPadi dashboard: NGX market breadth, top gainers, sector performance, watchlist and alerts" width="900" />
+  <img src="public/img/dashboard-light.webp" alt="nVestPadi dashboard: US market breadth, top movers, buy and sell signals with each rule's track record, portfolio and watchlist" width="900" />
 </picture>
 
 </div>
@@ -86,7 +86,7 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 | 💼 **Portfolio** | Positions with average cost, live value, today's and total P&L, and weights, per currency (NGN and USD are never mixed) |
 | 🟩 **Heatmap & charts** | Most-traded names sized by value and coloured by move; candlestick or line chart with 1D (5-minute) to 2Y ranges, SMA overlays, volume and past-signal markers |
 | ⚡ **Live prices** | While a market is open, `serve` re-syncs it every `LIVE_SYNC_MINUTES` (default 5), and the stock view polls a near-live price for US stocks and crypto. NGX is delayed (no free intraday feed) |
-| 💰 **Dividends (NGX)** | A dividend calendar with buy-by, qualification and payment dates, each payout's yield, every company's payout history and trailing 12-month yield, read from companies' own dividend notices to NGX. On the dashboard and stock panel, `nvest dividends [SYMBOL]` and `/dividends` |
+| 💰 **Dividends & staking** | A dividend calendar with buy-by, qualification (NGX) or ex-dividend (US) and payment dates, each payout's yield, every company's payout history and trailing 12-month yield. NGX is read from companies' own dividend notices to NGX; US from Nasdaq's dividend calendar and Yahoo's payout history. Crypto has no dividends, so its card shows staking yields of the large liquid-staking tokens (DefiLlama). On the dashboard and stock panel, `nvest dividends [SYMBOL]` (NGX) and `/dividends` (NGX) |
 | 📄 **Company filings (NGX)** | Every NGX filing (results, corporate actions, directors' dealings, board and AGM notices) per company with its PDF, plus a one-click AI summary of what changed (cached and shared; generating one counts as an AI question). `nvest filings SYMBOL` |
 | 📏 **Position sizing** | "How much should I buy?": units sized so hitting the stop loses a chosen share of your capital (default 1%), fees included, capped at 25% of capital per position, with warnings when a stock trades too thinly to exit at the stop. Uses the BUY signal's stop and target or your own. In the stock drawer, `nvest size` and `/size` |
 | ⏪ **Hindsight** | What the best single buy-then-sell and the worst fall were over 3, 6 and 12 months, per stock and across a market (*Best trades & drawdowns*); a chart overlay of the best trade and the cheapest close so far; a "what did I miss?" check of the price you paid against the best trade (after costs); each position's cost against the year's range and the portfolio's own drawdown; and a step-through of how the best trade is found in one pass. The best trade is a ceiling seen afterwards, never a strategy, and a sell always has to come after its buy ([`src/analysis/hindsight.ts`](src/analysis/hindsight.ts)) |
@@ -282,7 +282,8 @@ curl -H "Authorization: Bearer nvp_…" https://app.yourdomain.com/api/watchlist
 |---|---|---|---|
 | GET | `/api/health` | public | Liveness |
 | GET | `/api/public/snapshot?exchange=NGX` | public | Cached breadth + top movers (landing page) |
-| GET | `/api/dividends?exchange=NGX` | user | Dividend calendar: payouts from two weeks ago onwards, with buy-by date, payout yield and status |
+| GET | `/api/dividends?exchange=NGX\|US` | user | Dividend calendar: payouts from two weeks ago onwards, with buy-by date, payout yield and status (US also has `exDate` and an annual yield; crypto returns none) |
+| GET | `/api/staking` | user | Crypto staking yields (APY) of large liquid-staking tokens, cached for an hour |
 | GET | `/api/news?market=NGX&scope=all\|mine&before=&limit=30` | user | Market news, or only stories about your watchlist and portfolio, newest first |
 | GET | `/api/securities/:exchange/:symbol/news` | user | Latest stories about one stock and the week's tone |
 | GET | `/api/community/feed?exchange=&symbol=&sort=recent\|top&before=` | user | Posts (with the member mood for one stock) |
@@ -310,7 +311,7 @@ curl -H "Authorization: Bearer nvp_…" https://app.yourdomain.com/api/watchlist
 | GET · POST · DELETE | `/api/account/tokens` · `/:id` | user | Personal API tokens (shown once) |
 | GET | `/api/market` · `/api/screen` · `/api/securities` · `/api/securities/:exchange/:symbol` | user | Market data, screener, search, report (with `call`, `track` and past `trades`) |
 | GET | `/api/securities/:exchange/:symbol/live` | user | Latest price, freshness (`live`/`delayed`/`close`) and today's 5-minute candles |
-| GET | `/api/signals?exchange=NGX&side=BUY&minWinRate=` | user | Current signal ideas with plans and success rates, plus the market-wide record |
+| GET | `/api/signals?exchange=NGX&side=BUY&minWinRate=` | user | Current signal ideas with plans and success rates, plus the market-wide record (omit `side` for both sides) |
 | GET | `/api/hindsight/scan?exchange=NGX&window=6M&sort=best` | user | Every stock's best trade, worst fall and distance from its low over 3M/6M/1Y; sort by `best`, `drawdown`, `current-drawdown`, `hold` or `near-low` |
 | GET | `/api/securities/:exchange/:symbol/vs-ideal?entry=&exit=&window=1Y` | user | A price paid (and optional sale price) against the best buy-then-sell in the window, after costs, with how much of it was captured |
 | GET · POST · DELETE | `/api/watchlist` · `/:exchange/:symbol` | user | Watchlist |
