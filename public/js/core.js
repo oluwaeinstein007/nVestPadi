@@ -193,20 +193,48 @@ export function setupUserMenu(account, { mode } = {}) {
 
 	const button = $("button.avatar", root);
 	const panel = $(".menu", root);
-	const close = () => {
+	const items = () => $$('[role="menuitem"]', panel).filter((el) => !el.hidden);
+	// Mark the menu item for where you are: the one matching the page and #section, else the page's plain link.
+	const links = $$("a[role=menuitem]", panel).map((a) => ({ a, url: new URL(a.href) }));
+	const here = links.filter((l) => l.url.pathname === location.pathname);
+	(here.find((l) => l.url.hash && l.url.hash === location.hash) ?? here.find((l) => !l.url.hash))?.a.setAttribute(
+		"aria-current",
+		"page",
+	);
+	const close = (refocus = false) => {
 		panel.hidden = true;
 		button.setAttribute("aria-expanded", "false");
+		if (refocus) button.focus();
+	};
+	const open = (focusFirst = false) => {
+		panel.hidden = false;
+		button.setAttribute("aria-expanded", "true");
+		if (focusFirst) items()[0]?.focus();
 	};
 	button.addEventListener("click", (e) => {
 		e.stopPropagation();
-		panel.hidden = !panel.hidden;
-		button.setAttribute("aria-expanded", String(!panel.hidden));
+		panel.hidden ? open() : close();
+	});
+	button.addEventListener("keydown", (e) => {
+		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+			e.preventDefault();
+			open(true);
+		}
+	});
+	panel.addEventListener("keydown", (e) => {
+		const list = items();
+		const i = list.indexOf(document.activeElement);
+		const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
+		if (go !== undefined) {
+			e.preventDefault();
+			list[(go + list.length) % list.length]?.focus();
+		} else if (e.key === "Tab") close();
 	});
 	document.addEventListener("click", (e) => {
 		if (!root.contains(e.target)) close();
 	});
 	document.addEventListener("keydown", (e) => {
-		if (e.key === "Escape") close();
+		if (e.key === "Escape" && !panel.hidden) close(true);
 	});
 	$("[data-signout]", root).addEventListener("click", signOut);
 }

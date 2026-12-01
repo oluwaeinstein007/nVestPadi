@@ -1468,18 +1468,63 @@ table.data .sym span {
 }
 .menu a,
 .menu button {
+	display: flex;
+	align-items: center;
+	gap: 10px;
 	text-align: left;
 	padding: 8px 10px;
 	border-radius: 8px;
 	border: 0;
 	background: none;
 	color: inherit;
+	font: inherit;
 	text-decoration: none;
 	cursor: pointer;
 }
 .menu a:hover,
-.menu button:hover {
+.menu button:hover,
+.menu a:focus-visible,
+.menu button:focus-visible {
 	background: var(--surface-2);
+	outline: none;
+}
+.menu a[aria-current="page"] {
+	background: var(--surface-2);
+	font-weight: 600;
+}
+.menu hr {
+	border: 0;
+	border-top: 1px solid var(--border);
+	margin: 4px 2px;
+}
+.menu .mi {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: var(--muted);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.menu .menu-cta {
+	margin: 2px 0 4px;
+	background: var(--up-bg);
+	color: var(--up);
+	font-weight: 600;
+}
+.menu .menu-cta:hover {
+	background: var(--up-bg);
+	filter: brightness(1.08);
+}
+.menu .menu-cta .mi {
+	stroke: currentColor;
+}
+.menu button[data-signout]:hover {
+	color: var(--down);
+}
+.menu button[data-signout]:hover .mi {
+	stroke: var(--down);
 }
 .plan-badge {
 	justify-self: start;
@@ -2969,11 +3014,19 @@ h2 {
 	background: var(--surface-2);
 }
 .jump {
+	position: sticky;
+	top: var(--topbar-h, 56px);
+	z-index: 15;
 	display: flex;
 	gap: 6px;
 	overflow-x: auto;
-	padding-bottom: 4px;
+	scrollbar-width: none;
+	padding: 8px 0;
 	margin-bottom: 4px;
+	background: var(--bg);
+}
+.jump::-webkit-scrollbar {
+	display: none;
 }
 .jump a {
 	flex: none;
@@ -2985,12 +3038,23 @@ h2 {
 	color: var(--muted);
 	text-decoration: none;
 }
-.jump a:hover {
+.jump a:hover,
+.jump a[aria-current="true"] {
 	color: var(--text);
 	border-color: var(--brand);
 }
+.jump a[aria-current="true"] {
+	background: var(--up-bg);
+	font-weight: 600;
+}
+/* Beside the main column the side cards are already on screen; the chips only help once the layout stacks. */
+@media (min-width: 1101px) {
+	.jump a.side {
+		display: none;
+	}
+}
 .card {
-	scroll-margin-top: 80px;
+	scroll-margin-top: calc(var(--topbar-h, 56px) + 56px);
 }
 html {
 	scroll-behavior: smooth;

@@ -21,7 +21,6 @@
 			<nav class="app-nav" aria-label="Pages">
 				<a href="/app">Dashboard</a>
 				<a href="/track-record">Track record</a>
-				<a href="/app/settings" aria-current="page">Settings</a>
 			</nav>
 			<div class="topbar-actions">
 				<button id="theme" class="btn btn-icon" type="button" aria-label="Toggle colour theme" title="Toggle theme">
@@ -29,16 +28,20 @@
 				</button>
 				<div class="user-menu" id="user-menu">
 					<button class="avatar" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">?</button>
-					<div class="menu" role="menu" hidden>
+					<div class="menu" role="menu" aria-label="Account" hidden>
 						<div class="menu-head">
 							<b data-user-name></b>
 							<span class="muted small" data-user-email></span>
 							<span class="plan-badge" data-plan></span>
 						</div>
-						<a role="menuitem" href="/app">Dashboard</a>
-						<a role="menuitem" href="/track-record">Track record</a>
-						<a role="menuitem" href="#plan" data-upgrade hidden>Upgrade to Pro</a>
-						<button role="menuitem" type="button" data-signout>Sign out</button>
+						<a class="menu-cta" role="menuitem" href="/app/settings#plan" data-upgrade hidden><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7Z" /></svg><span>Upgrade to Pro</span></a>
+						<a role="menuitem" href="/app/settings"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg><span>Settings</span></a>
+						<a role="menuitem" href="/app/settings#notifications"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></svg><span>Alert delivery</span></a>
+						<hr role="separator" />
+						<a role="menuitem" href="/terms"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></svg><span>Terms</span></a>
+						<a role="menuitem" href="/privacy"><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><span>Privacy</span></a>
+						<hr role="separator" />
+						<button role="menuitem" type="button" data-signout><svg class="mi" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg><span>Sign out</span></button>
 					</div>
 				</div>
 			</div>
