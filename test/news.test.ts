@@ -254,6 +254,27 @@ describe("news service", () => {
 		assert.equal(r.feeds.ok, 1);
 	});
 
+	it("skips Yahoo per-ticker feeds when they're switched off", async () => {
+		const asked: string[] = [];
+		const svc = new NewsService(
+			db,
+			{
+				async feed() {
+					return [];
+				},
+				async yahoo(t: string) {
+					asked.push(t);
+					return [];
+				},
+			},
+			[],
+			false,
+		);
+		const r = await svc.sync(NOW);
+		assert.deepEqual(asked, []);
+		assert.equal(r.tickers, 0);
+	});
+
 	it("summarises recent tone with a minimum number of stories", async () => {
 		const svc = new NewsService(db, fetchers);
 		assert.deepEqual(await svc.context("NGX", "GTCO", 7, NOW), { count: 0, score: null, tone: "none", days: 7 });

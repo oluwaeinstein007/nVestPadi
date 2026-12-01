@@ -4,7 +4,14 @@ import { ConfigError, DEFAULT_US_SYMBOLS, describeDatabase, parseConfig } from "
 
 describe("config", () => {
 	it("limits news to the feeds named in NEWS_SOURCES and warns about unknown ones", () => {
-		assert.equal(parseConfig({}).newsSources, null);
+		const all = ["nairametrics", "businessday", "punch-business", "premiumtimes-business", "cointelegraph", "coindesk"];
+		assert.deepEqual(parseConfig({}).newsSources, [...all, "yahoo"]);
+		// Yahoo's terms bar commercial reuse, so a hosted deployment is opt-in.
+		assert.deepEqual(parseConfig({ APP_MODE: "cloud" }).newsSources, all);
+		assert.deepEqual(parseConfig({ APP_MODE: "cloud", NEWS_SOURCES: "nairametrics,yahoo" }).newsSources, [
+			"nairametrics",
+			"yahoo",
+		]);
 		const c = parseConfig({ NEWS_SOURCES: "Nairametrics, coindesk,nope" });
 		assert.deepEqual(c.newsSources, ["nairametrics", "coindesk", "nope"]);
 		assert.ok(c.warnings.some((w) => /unknown feeds \(nope\)/.test(w)));

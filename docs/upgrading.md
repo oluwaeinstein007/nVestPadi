@@ -1,12 +1,16 @@
 # Upgrading
 
-## v3.8 → v3.9 (US dividends, crypto staking, dashboard refresh)
+## v3.9 → v3.10 (US dividends, crypto staking, dashboard refresh)
 
 Migrates automatically (SQLite schema 11, PostgreSQL 9): new table `listed_dividends`.
 
 - **US dividend calendar:** read from Nasdaq's public dividend calendar for the stocks the app tracks (one small request per weekday, about two weeks back to six weeks ahead), refreshed at most every 6 hours after a US market sync, or when the calendar is opened empty. A stock's past payouts come from Yahoo the first time its panel is opened. Both need outbound access; a failure just leaves the calendar as it was.
 - **Crypto staking yields** replace the dividend calendar on the Crypto tab (coins pay no dividends): the yields of the largest liquid-staking tokens, from DefiLlama, cached for an hour. New `GET /api/staking`; `GET /api/dividends` accepts `exchange=US`.
 - **Signals** are no longer hidden behind a toggle: every fresh signal is shown, grouped by whether it has a track record that beats chance. `GET /api/signals` without `side` returns both sides.
+
+## v3.8 → v3.9 (Yahoo news is opt-in in cloud mode)
+
+- **Cloud mode no longer reads Yahoo Finance news by default**, because Yahoo's terms bar commercial reuse of its services. US stocks and most coins therefore show no news until you add `yahoo` to `NEWS_SOURCES` (or obtain permission). Self-hosted servers are unchanged. `NEWS_SOURCES` now accepts `yahoo`, and `nvest doctor` shows which sources are on.
 
 ## v3.6 → v3.8 (community, news and context factors)
 

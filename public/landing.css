@@ -220,7 +220,8 @@ code {
 	color: var(--muted);
 	text-decoration: none;
 }
-.nav-links a:hover {
+.nav-links a:hover,
+.nav-links a[aria-current="page"] {
 	color: var(--text);
 }
 .nav-actions {
@@ -1352,8 +1353,22 @@ button.btn {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 960px) {
+	/* No hamburger: the links drop to their own scrollable row under the logo and buttons. */
+	.nav-inner {
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 56px;
+		gap: 4px 16px;
+		padding-block: 8px 4px;
+	}
 	.nav-links {
-		display: none;
+		order: 3;
+		width: 100%;
+		gap: 20px;
+		overflow-x: auto;
+		white-space: nowrap;
+		padding-bottom: 6px;
+		font-size: 14px;
 	}
 	.pricing {
 		grid-template-columns: 1fr;

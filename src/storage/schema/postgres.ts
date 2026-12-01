@@ -342,7 +342,7 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	ALTER TABLE signal_log ADD COLUMN factors TEXT;
 	`,
 
-	// 9 — v3.9: dividends with an ex-dividend date (SQLite migration 11)
+	// 9 — v3.10: dividends with an ex-dividend date (SQLite migration 11)
 	`
 	CREATE TABLE listed_dividends (
 		exchange      TEXT NOT NULL,

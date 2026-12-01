@@ -10,7 +10,7 @@ import { type CostTable, parseCosts } from "./analysis/costs.js";
  * AI, email delivery and billing light up as their variables are set.
  * See `.env.example` for documentation of each variable.
  */
-import { NEWS_FEEDS } from "./markets/news.js";
+import { NEWS_FEEDS, YAHOO_SOURCE } from "./markets/news.js";
 
 export type AIProviderName = "openai" | "gemini";
 
@@ -80,8 +80,11 @@ export interface Config {
 	digests: boolean;
 	/** Collect market news from publisher feeds while `serve` runs. */
 	news: boolean;
-	/** Feed ids to read (see `NEWS_FEEDS`); null = all of them. */
-	newsSources: string[] | null;
+	/**
+	 * Feed ids to read (the `NEWS_FEEDS` ids, plus `yahoo` for per-ticker Yahoo Finance). Default: every publisher, and
+	 * Yahoo too on a self-hosted server but not in cloud mode (see `YAHOO_SOURCE`).
+	 */
+	newsSources: string[];
 	/** While a market is open, re-sync it this often (minutes); 0 = only the regular sync. */
 	liveSyncMinutes: number;
 	coingeckoApiKey: string | null;
@@ -300,7 +303,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 		);
 	}
 
-	const known = NEWS_FEEDS.map((f) => f.id);
+	const known = [...NEWS_FEEDS.map((f) => f.id), YAHOO_SOURCE];
 	const unknown = (env.NEWS_SOURCES ?? "")
 		.split(",")
 		.map((id) => id.trim().toLowerCase())
@@ -384,7 +387,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 			? env.NEWS_SOURCES.split(",")
 					.map((id) => id.trim().toLowerCase())
 					.filter(Boolean)
-			: null,
+			: [...NEWS_FEEDS.map((f) => f.id), ...(env.APP_MODE === "cloud" ? [] : [YAHOO_SOURCE])],
 		liveSyncMinutes: env.LIVE_SYNC_MINUTES,
 		coingeckoApiKey: env.COINGECKO_API_KEY ?? null,
 		secUserAgent: env.SEC_USER_AGENT ?? null,

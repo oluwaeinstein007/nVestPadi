@@ -18,6 +18,12 @@
 				<span>nVest<strong>Padi</strong></span>
 			</a>
 
+			<nav class="app-nav" aria-label="Pages">
+				<a href="/app" aria-current="page">Dashboard</a>
+				<a href="/track-record">Track record</a>
+				<a href="/app/settings">Settings</a>
+			</nav>
+
 			<div class="segmented" role="tablist" aria-label="Exchange">
 				<button role="tab" data-exchange="NGX" aria-selected="true">NGX</button>
 				<button role="tab" data-exchange="US" aria-selected="false">US</button>
@@ -48,6 +54,7 @@
 							<span class="plan-badge" data-plan></span>
 						</div>
 						<a role="menuitem" href="/app/settings">Settings</a>
+						<a role="menuitem" href="/track-record">Track record</a>
 						<a role="menuitem" href="/app/settings#notifications">Alert delivery</a>
 						<a role="menuitem" href="/app/settings#plan" data-upgrade hidden>Upgrade to Pro</a>
 						<button role="menuitem" type="button" data-signout>Sign out</button>
@@ -59,101 +66,114 @@
 		<div id="verify-banner" class="banner" hidden></div>
 
 		<main id="main" class="layout">
-				<div class="col-main">
-					<div class="page-head">
-						<h1 id="page-title">Market overview</h1>
-						<p class="muted small" id="page-sub"></p>
+			<div class="col-main">
+				<nav class="jump" aria-label="Jump to a section">
+					<a href="#signals-card">Signals</a>
+					<a href="#news-card">News</a>
+					<a href="#community-card">Community</a>
+					<a href="#dividends-card" id="jump-dividends" hidden>Dividends</a>
+					<a href="#hindsight-card">Best trades</a>
+					<a href="#screener-card">Screener</a>
+					<a href="#portfolio-card">Portfolio</a>
+					<a href="#watchlist-card">Watchlist</a>
+					<a href="#alerts-card">Alerts</a>
+					<a href="#ask-card">Ask AI</a>
+					<a href="/track-record">Track record ↗</a>
+				</nav>
+				<div class="page-head">
+					<h1 id="page-title">Market overview</h1>
+					<p class="muted small" id="page-sub"></p>
+				</div>
+
+				<section class="stats" aria-label="Market breadth">
+					<article class="stat">
+						<h3>Breadth</h3>
+						<div class="breadth">
+							<div class="breadth-bar" id="breadth-bar" aria-hidden="true"><span class="up"></span><span class="flat"></span><span class="down"></span></div>
+							<div class="breadth-legend">
+								<span class="up" id="adv">—</span><span class="muted" id="unch">—</span><span class="down" id="dec">—</span>
+							</div>
+						</div>
+					</article>
+					<article class="stat">
+						<h3 id="value-label">Value traded</h3>
+						<p class="stat-value" id="value">—</p>
+						<p class="muted small" id="volume"></p>
+					</article>
+					<article class="stat">
+						<h3>Best sector</h3>
+						<p class="stat-value small-value" id="best-sector">—</p>
+						<p class="small" id="best-sector-chg"></p>
+					</article>
+					<article class="stat">
+						<h3>Worst sector</h3>
+						<p class="stat-value small-value" id="worst-sector">—</p>
+						<p class="small" id="worst-sector-chg"></p>
+					</article>
+				</section>
+
+				<section class="card" id="movers-card">
+					<div class="card-head">
+						<h2>Movers</h2>
+						<div class="tabs" role="tablist" aria-label="Movers">
+							<button role="tab" data-movers="gainers" aria-selected="true">Gainers</button>
+							<button role="tab" data-movers="losers" aria-selected="false">Losers</button>
+							<button role="tab" data-movers="mostActive" aria-selected="false">Most traded</button>
+							<button role="tab" data-movers="heatmap" aria-selected="false">Heatmap</button>
+						</div>
 					</div>
+					<ol id="movers" class="movers"></ol>
+				</section>
 
-					<section class="stats" aria-label="Market breadth">
-						<article class="stat">
-							<h3>Breadth</h3>
-							<div class="breadth">
-								<div class="breadth-bar" id="breadth-bar" aria-hidden="true"><span class="up"></span><span class="flat"></span><span class="down"></span></div>
-								<div class="breadth-legend">
-									<span class="up" id="adv">—</span><span class="muted" id="unch">—</span><span class="down" id="dec">—</span>
-								</div>
-							</div>
-						</article>
-						<article class="stat">
-							<h3 id="value-label">Value traded</h3>
-							<p class="stat-value" id="value">—</p>
-							<p class="muted small" id="volume"></p>
-						</article>
-						<article class="stat">
-							<h3>Best sector</h3>
-							<p class="stat-value small-value" id="best-sector">—</p>
-							<p class="small" id="best-sector-chg"></p>
-						</article>
-						<article class="stat">
-							<h3>Worst sector</h3>
-							<p class="stat-value small-value" id="worst-sector">—</p>
-							<p class="small" id="worst-sector-chg"></p>
-						</article>
-					</section>
-
-					<section class="card">
-						<div class="card-head">
-							<h2>Movers</h2>
-							<div class="tabs" role="tablist" aria-label="Movers">
-								<button role="tab" data-movers="gainers" aria-selected="true">Gainers</button>
-								<button role="tab" data-movers="losers" aria-selected="false">Losers</button>
-								<button role="tab" data-movers="mostActive" aria-selected="false">Most traded</button>
-								<button role="tab" data-movers="heatmap" aria-selected="false">Heatmap</button>
-							</div>
+				<section class="card signals-card" id="signals-card">
+					<div class="card-head">
+						<div class="card-title">
+							<h2>Buy &amp; sell signals</h2>
+							<p class="muted small">Fresh moderate or strong signals, each with an entry, stop and target and the estimated chance of a profit after trading costs.</p>
 						</div>
-						<ol id="movers" class="movers"></ol>
-					</section>
-
-					<section class="card signals-card" id="signals-card">
-						<div class="card-head">
-							<div class="card-title">
-								<h2>Buy &amp; sell signals</h2>
-								<p class="muted small">Fresh moderate or strong signals, each with an entry, stop and target and the estimated chance of a profit after trading costs.</p>
-							</div>
-							<div class="tabs" role="tablist" aria-label="Signal side">
-								<button role="tab" data-side="BUY" aria-selected="true">Buy <span class="count" id="count-buy"></span></button>
-								<button role="tab" data-side="SELL" aria-selected="false">Sell <span class="count" id="count-sell"></span></button>
-							</div>
+						<div class="tabs" role="tablist" aria-label="Signal side">
+							<button role="tab" data-side="BUY" aria-selected="true">Buy <span class="count" id="count-buy"></span></button>
+							<button role="tab" data-side="SELL" aria-selected="false">Sell <span class="count" id="count-sell"></span></button>
 						</div>
-						<div id="signals-record" class="records"></div>
-						<div id="signals" class="sig-groups" aria-live="polite"></div>
-						<p class="muted small sig-note" id="signals-note"></p>
-					</section>
-
-					<section class="card" id="dividends-card" hidden>
-						<div class="card-head">
-							<div class="card-title">
-								<h2 id="dividends-title">Dividend calendar</h2>
-								<p class="muted small" id="dividends-intro"></p>
-							</div>
-							<span class="pill" id="dividends-count"></span>
-						</div>
-						<ul id="dividends" class="pay-list"></ul>
-						<p class="muted small" id="dividends-foot"></p>
-					</section>
-
-					<div class="pulse">
-						<section class="card pulse-card" id="news-card">
-							<div class="card-head">
-								<h2>News</h2>
-								<div class="tabs" role="tablist" aria-label="News scope">
-									<button role="tab" data-news-scope="all" aria-selected="true">Market</button>
-									<button role="tab" data-news-scope="mine" aria-selected="false">My stocks</button>
-								</div>
-							</div>
-							<div id="news" class="pulse-body"></div>
-							<p class="muted small pulse-foot">Headlines and links come from the publishers. The dot beside each is a rough reading of its wording, not advice.</p>
-						</section>
-
-						<section class="card pulse-card" id="community-card">
-							<div class="card-head"><h2>Community</h2><span class="muted small">what members think</span></div>
-							<div id="trending" class="chips"></div>
-							<div id="community" class="pulse-body"></div>
-						</section>
 					</div>
+					<div id="signals-record" class="records"></div>
+					<div id="signals" class="sig-groups" aria-live="polite"></div>
+					<p class="muted small sig-note" id="signals-note"></p>
+				</section>
 
-				<section class="card">
+				<section class="card" id="dividends-card" hidden>
+					<div class="card-head">
+						<div class="card-title">
+							<h2 id="dividends-title">Dividend calendar</h2>
+							<p class="muted small" id="dividends-intro"></p>
+						</div>
+						<span class="pill" id="dividends-count"></span>
+					</div>
+					<ul id="dividends" class="pay-list"></ul>
+					<p class="muted small" id="dividends-foot"></p>
+				</section>
+
+				<div class="pulse">
+					<section class="card pulse-card" id="news-card">
+						<div class="card-head">
+							<h2>News</h2>
+							<div class="tabs" role="tablist" aria-label="News scope">
+								<button role="tab" data-news-scope="all" aria-selected="true">Market</button>
+								<button role="tab" data-news-scope="mine" aria-selected="false">My stocks</button>
+							</div>
+						</div>
+						<div id="news" class="pulse-body"></div>
+						<p class="muted small pulse-foot">Headlines and links come from the publishers. The dot beside each is a rough reading of its wording, not advice.</p>
+					</section>
+
+					<section class="card pulse-card" id="community-card">
+						<div class="card-head"><h2>Community</h2><span class="muted small">what members think</span></div>
+						<div id="trending" class="chips"></div>
+						<div id="community" class="pulse-body"></div>
+					</section>
+				</div>
+
+				<section class="card" id="hindsight-card">
 					<div class="card-head">
 						<h2>Best trades &amp; drawdowns</h2>
 						<span class="muted small" id="scan-count"></span>
@@ -184,12 +204,12 @@
 					</div>
 				</section>
 
-				<section class="card">
+				<section class="card" id="sectors-card">
 					<div class="card-head"><h2>Sectors</h2><span class="muted small">average daily change</span></div>
 					<div id="sectors" class="sectors"></div>
 				</section>
 
-				<section class="card">
+				<section class="card" id="screener-card">
 					<div class="card-head">
 						<h2>Screener</h2>
 						<span class="muted small" id="screen-count"></span>
@@ -220,7 +240,7 @@
 			</div>
 
 			<aside class="col-side">
-				<section class="card ask">
+				<section class="card ask" id="ask-card">
 					<div class="card-head"><h2>Ask nVestPadi</h2><span class="pill" id="ai-pill">AI</span></div>
 					<p class="muted small" id="ask-quota"></p>
 					<form id="ask-form">
@@ -233,7 +253,7 @@
 					<div id="answer" class="answer" aria-live="polite"></div>
 				</section>
 
-				<section class="card">
+				<section class="card" id="portfolio-card">
 					<div class="card-head"><h2>Portfolio</h2><span class="muted small" id="holding-count"></span></div>
 					<div id="portfolio-totals" class="pf-totals"></div>
 					<ul id="portfolio" class="watchlist"></ul>
@@ -245,12 +265,12 @@
 					</form>
 				</section>
 
-				<section class="card">
+				<section class="card" id="watchlist-card">
 					<div class="card-head"><h2>Watchlist</h2><span class="muted small" id="watch-count"></span></div>
 					<ul id="watchlist" class="watchlist"></ul>
 				</section>
 
-				<section class="card">
+				<section class="card" id="alerts-card">
 					<div class="card-head"><h2>Alerts <span class="muted small" id="alert-count"></span></h2><span class="muted small" id="channels"></span></div>
 					<form id="alert-form" class="alert-form">
 						<input name="symbol" placeholder="Ticker" aria-label="Ticker" required />
@@ -265,7 +285,7 @@
 
 		<footer class="footer muted small">
 			Data: NGX, Yahoo Finance, CoinGecko, afx.kwayisi.org · US &amp; crypto near-live, NGX delayed · Signals are educational and their success rates are past results, not predictions · Not investment advice ·
-			<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+			<a href="/track-record">Track record</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
 		</footer>
 
 		<div id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>

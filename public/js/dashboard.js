@@ -1104,6 +1104,7 @@ async function loadDividends() {
 	const exchange = state.exchange;
 	const copy = PAYOUT_COPY[exchange];
 	$("#dividends-card").hidden = false;
+	$("#jump-dividends").hidden = false;
 	$("#dividends-title").textContent = copy.title;
 	$("#dividends-intro").textContent = copy.intro;
 	$("#dividends-foot").textContent = copy.foot;
