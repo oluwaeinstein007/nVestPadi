@@ -2192,3 +2192,54 @@ table.data .sym span {
 	color: var(--warn);
 	white-space: nowrap;
 }
+
+/* ---------- Page navigation ---------- */
+.app-nav {
+	display: flex;
+	gap: 4px;
+}
+.app-nav a {
+	padding: 6px 10px;
+	border-radius: 8px;
+	color: var(--muted);
+	text-decoration: none;
+	font-size: 14px;
+	white-space: nowrap;
+}
+.app-nav a:hover,
+.app-nav a[aria-current="page"] {
+	color: var(--text);
+	background: var(--surface-2);
+}
+.jump {
+	display: flex;
+	gap: 6px;
+	overflow-x: auto;
+	padding-bottom: 4px;
+	margin-bottom: 4px;
+}
+.jump a {
+	flex: none;
+	font-size: 12.5px;
+	padding: 4px 12px;
+	border-radius: 99px;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--muted);
+	text-decoration: none;
+}
+.jump a:hover {
+	color: var(--text);
+	border-color: var(--brand);
+}
+.card {
+	scroll-margin-top: 80px;
+}
+html {
+	scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+	html {
+		scroll-behavior: auto;
+	}
+}

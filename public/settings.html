@@ -18,7 +18,11 @@
 				<img src="/favicon.svg" alt="" width="28" height="28" />
 				<span>nVest<strong>Padi</strong></span>
 			</a>
-			<a class="btn" href="/app">← Dashboard</a>
+			<nav class="app-nav" aria-label="Pages">
+				<a href="/app">Dashboard</a>
+				<a href="/track-record">Track record</a>
+				<a href="/app/settings" aria-current="page">Settings</a>
+			</nav>
 			<div class="topbar-actions">
 				<button id="theme" class="btn btn-icon" type="button" aria-label="Toggle colour theme" title="Toggle theme">
 					<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" /></svg>
@@ -32,6 +36,7 @@
 							<span class="plan-badge" data-plan></span>
 						</div>
 						<a role="menuitem" href="/app">Dashboard</a>
+						<a role="menuitem" href="/track-record">Track record</a>
 						<a role="menuitem" href="#plan" data-upgrade hidden>Upgrade to Pro</a>
 						<button role="menuitem" type="button" data-signout>Sign out</button>
 					</div>
@@ -153,7 +158,7 @@
 		</main>
 
 		<footer class="footer muted small">
-			nVestPadi · Information only, not investment advice · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+			nVestPadi · Information only, not investment advice · <a href="/track-record">Track record</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
 		</footer>
 	</body>
 </html>
