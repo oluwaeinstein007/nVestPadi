@@ -50,6 +50,14 @@
 			<div class="record-table-wrap"><table class="record-table" id="calibration"></table></div>
 			<p class="muted small" id="brier"></p>
 
+			<h2>Do news and market context improve the odds?</h2>
+			<p class="muted">
+				We note a few things when each signal fires (heavy volume, the market's trend, whether the stock is leading it, whether the
+				week's headlines agree with the call) and check whether signals with that feature did better than those without. A feature only
+				changes a displayed chance once live results show a real gap; until then it is context, not a prediction.
+			</p>
+			<div id="factors" aria-live="polite"></div>
+
 			<h2>Every signal</h2>
 			<div class="record-table-wrap"><table class="record-table" id="signals"></table></div>
 

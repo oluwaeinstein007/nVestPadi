@@ -24,8 +24,8 @@ export interface NewsFeed {
 }
 
 export const NEWS_FEEDS: NewsFeed[] = [
-	{ id: "nairametrics", name: "Nairametrics", url: "https://nairametrics.com/feed/", market: "NGX" },
-	{ id: "businessday", name: "BusinessDay", url: "https://businessday.ng/feed/", market: "NGX" },
+	{ id: "nairametrics", name: "Nairametrics", url: "https://nairametrics.com/feed/", market: "NGX", broad: true },
+	{ id: "businessday", name: "BusinessDay", url: "https://businessday.ng/feed/", market: "NGX", broad: true },
 	{ id: "punch-business", name: "Punch", url: "https://punchng.com/topics/business/feed/", market: "NGX", broad: true },
 	{
 		id: "premiumtimes-business",

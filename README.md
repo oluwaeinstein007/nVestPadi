@@ -90,8 +90,11 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 | 📄 **Company filings (NGX)** | Every NGX filing (results, corporate actions, directors' dealings, board and AGM notices) per company with its PDF, plus a one-click AI summary of what changed (cached and shared; generating one counts as an AI question). `nvest filings SYMBOL` |
 | 📏 **Position sizing** | "How much should I buy?": units sized so hitting the stop loses a chosen share of your capital (default 1%), fees included, capped at 25% of capital per position, with warnings when a stock trades too thinly to exit at the stop. Uses the BUY signal's stop and target or your own. In the stock drawer, `nvest size` and `/size` |
 | ⏪ **Hindsight** | What the best single buy-then-sell and the worst fall were over 3, 6 and 12 months, per stock and across a market (*Best trades & drawdowns*); a chart overlay of the best trade and the cheapest close so far; a "what did I miss?" check of the price you paid against the best trade (after costs); each position's cost against the year's range and the portfolio's own drawdown; and a step-through of how the best trade is found in one pass. The best trade is a ceiling seen afterwards, never a strategy, and a sell always has to come after its buy ([`src/analysis/hindsight.ts`](src/analysis/hindsight.ts)) |
+| 📰 **News** | Headlines for NGX, US and crypto from publishers' RSS feeds and Yahoo Finance, linked to the stocks their headline names, each with a rough tone (good / bad / neutral) read from its wording. Per stock in its panel, as a market feed or filtered to your watchlist and portfolio, `nvest news [SYMBOL]` and `/news`. Only the headline, a short snippet and the link are stored |
+| 💬 **Community** | Per-stock discussion: members post a bullish / bearish / neutral view, comment and like; a stock's panel shows the member mood, and each market has a feed with this week's most talked-about stocks. Members appear as "First L."; a confirmed email is needed to post in cloud mode; limits on length, links, repeats and a daily allowance; three different reports hide an item until an admin keeps or removes it |
+| 🧪 **Does news help?** | When a signal is logged, the app also records its context: volume, the market's trend, whether the stock leads it, whether the week's headlines agree, a dividend coming up. Outcomes are split by each, live and by replaying price history, and shown on the [track record](#live-track-record). A feature only nudges the displayed chance once live results show a real gap (see [Context factors](#context-factors)); until then it is labelled context, not prediction |
 | 🔔 **Alerts** | `above`, `below`, `change-above`, `change-below`, `rsi-above`, `rsi-below`, `volume-spike`, `new-low` / `new-high` (threshold = sessions, e.g. 60), `signal-buy`, `signal-sell` (threshold = minimum past success rate); one digest per user per sync; re-arm after firing |
-| 🤖 **Telegram & Discord bots** | `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record`, `/ask` for everyone; `/watchlist`, `/portfolio`, `/alerts`, `/digest` in a linked Telegram DM |
+| 🤖 **Telegram & Discord bots** | `/market`, `/quote`, `/analyze`, `/signals`, `/news`, `/dividends`, `/hindsight`, `/size`, `/record`, `/ask` for everyone; `/watchlist`, `/portfolio`, `/alerts`, `/digest` in a linked Telegram DM |
 | 📰 **Daily digests** | Market wrap-ups to a Telegram channel and Discord webhook; personal digests built only from each user's own data |
 | 💬 **Ask AI** | Answers grounded in live reports, market breadth and the research library, with numbered citations |
 | 📄 **Research library** | Annual-report PDFs, HTML, CSV, JSON, Markdown, or whole websites (robots.txt-aware), added by the operator with `nvest ingest` |
@@ -205,6 +208,7 @@ To run the tests against a real Postgres: `TEST_DATABASE_URL=postgres://postgres
 | `market` | Breadth, movers, sectors. `--exchange NGX\|US\|CRYPTO` `--top N` |
 | `signals` | Fresh buy/sell signals with stop, target, chance of profit and past record; evidence-backed first. `--exchange` `--side BUY\|SELL` `--all` |
 | `dividends` | NGX dividend calendar, or one stock's payouts and trailing yield. `--sync` fetches new NGX filings first |
+| `news [SYMBOL]` | Latest headlines with a tone arrow, for a stock or a market. `--exchange` `--limit 15` `--sync` collects new ones first |
 | `filings` | A company's latest NGX filings with PDF links and any AI summaries. `--limit 15` |
 | `size` | Units to buy so a stop-out loses `--risk` % (default 1) of `--capital`, after fees; `--stop`/`--entry`/`--target` override the signal's levels, `--max-position` caps one position (default 25%) |
 | `record` | Live track record: every logged signal, how it played out after costs, and whether the stated chances came true. `--exchange` `--recent 15` |
@@ -239,6 +243,7 @@ Every variable is optional, and [`.env.example`](.env.example) documents each on
 | `DISCORD_WEBHOOK_URL` | — | Channel for market digests |
 | `DISCORD_APPLICATION_ID` + `DISCORD_PUBLIC_KEY` (+ `DISCORD_BOT_TOKEN`) | — | Slash commands via the interactions endpoint |
 | `DAILY_DIGEST` | `true` | Market and personal digests while `serve` runs |
+| `NEWS` | `true` | Collect market news every 20 minutes while `serve --sync-every` runs |
 | `LIVE_SYNC_MINUTES` | `5` | While a market is open, re-sync it this often (needs `serve --sync-every`); `0` turns it off |
 | `COINGECKO_API_KEY` | — | Optional free demo key for higher crypto rate limits |
 | `TRADING_COSTS` | `NGX=1.48/1.8,US=0.25/0.25,CRYPTO=0.5/0.5` | Buy/sell costs in % that success rates are measured after. NGX default = 1% brokerage + SEC/NGX/CSCS fees, VAT and stamp duty; set your broker's rate |
@@ -266,6 +271,16 @@ curl -H "Authorization: Bearer nvp_…" https://app.yourdomain.com/api/watchlist
 | GET | `/api/health` | public | Liveness |
 | GET | `/api/public/snapshot?exchange=NGX` | public | Cached breadth + top movers (landing page) |
 | GET | `/api/dividends?exchange=NGX` | user | Dividend calendar: payouts from two weeks ago onwards, with buy-by date, payout yield and status |
+| GET | `/api/news?market=NGX&scope=all\|mine&before=&limit=30` | user | Market news, or only stories about your watchlist and portfolio, newest first |
+| GET | `/api/securities/:exchange/:symbol/news` | user | Latest stories about one stock and the week's tone |
+| GET | `/api/community/feed?exchange=&symbol=&sort=recent\|top&before=` | user | Posts (with the member mood for one stock) |
+| GET | `/api/community/trending?exchange=` | user | Most talked-about stocks this week |
+| POST | `/api/community/posts` · `/posts/:id/comments` | user | `{exchange, symbol, stance, body}` · `{body}` |
+| PUT · DELETE | `/api/community/posts/:id/like` | user | Like · unlike |
+| DELETE | `/api/community/posts/:id` · `/comments/:id` | user | Delete your own (admins: anyone's) |
+| POST | `/api/community/posts/:id/report` · `/comments/:id/report` | user | Report; three different reporters hide it for review |
+| GET · POST | `/api/admin/community/reports` · `/:kind/:id/review` | admin | Review queue · `{decision: "keep"\|"remove"}` |
+| GET | `/api/public/factors?exchange=NGX` | public | Which context factors helped, from live results and from a price replay |
 | GET | `/api/securities/:exchange/:symbol/dividends` | user | Payout history, trailing 12-month amount and yield, next dividend |
 | GET | `/api/securities/:exchange/:symbol/filings?limit=15` | user | Latest NGX filings with PDF links and cached summaries |
 | POST | `/api/filings/:id/summary` | user | AI "what changed" summary of a filing (generated once, then cached for everyone) |
@@ -349,6 +364,16 @@ The live track record also shows how much of the best available move each finish
   - full-year and half-year results (first 12 pages), where the board proposes a dividend ("proposed a final dividend of N8.75") before its dates are set. These show as "dates TBA" and merge into the dated notice when it arrives.
 - **Scanned notices** (~13%) have no text. With an AI provider configured, the model transcribes them (up to 20 per sync) and the same parser reads the transcript; scans stay queued until that works, and transcription pauses for 6 hours after a model error such as a spending cap. Without AI they're kept as links.
 - **Buy by** is two trading days before the qualification date (T+2 settlement), with public holidays not counted. **Trailing yield** = naira payouts that qualified in the past 12 months ÷ latest price; dollar dividends are listed but excluded.
+
+### Context factors
+
+[`src/analysis/factors.ts`](src/analysis/factors.ts). Whether news or market context improves the signals is a question to measure, not assume, and the answer so far is "unknown": there is no archive of past headlines to replay, and the price-based replay on US history showed gaps of 11–14 points that were too small a sample to rule out luck.
+
+- **Readings** are yes/no, fixed in advance and stated relative to the trade's side: heavy volume (≥1.5× average), with the market's trend (≥50% of stocks above their 50-day average for a BUY), leading the market (60-session return ≥ the median), headlines agree or disagree (≥2 stories in 7 days, average tone beyond ±0.2), dividend qualification within 20 days. They are stored with each logged signal, as they were.
+- **Evidence** splits finished signals by each reading: success rate with vs without, and a two-proportion z-test. "Helps" or "hurts" needs 30+ finished signals on each side and |z| ≥ 2.6 (about a 1% chance of luck, stricter than 5% because several are tested). Otherwise it reads "no clear effect" or "collecting evidence".
+- **Two sources, kept apart.** Replay (the same rules over stored prices, price factors only) is hindsight and never changes a number. Live results (immutable, news included) are the only evidence that does: a proven factor moves a signal's displayed chance by half the measured gap, at most 6 points per factor and 10 in total, and the card says so.
+- **Tone** ([`src/analysis/sentiment.ts`](src/analysis/sentiment.ts)) is a hand-written finance word list with phrases ("dividend cut") and negation, offline and deterministic. It reads wording, not facts.
+- **News sources** are publishers' own RSS feeds and Yahoo Finance's per-ticker feed. Google News RSS is deliberately not used (its terms allow personal feed readers only). A commercial deployment should check each publisher's terms.
 
 ### Live track record
 

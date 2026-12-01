@@ -1,5 +1,6 @@
 // nVestPadi dashboard. Talks to the REST API in src/server/routes/.
 import { renderChart, sparkSvg } from "./chart.js";
+import { loadTrending, mountCommunity } from "./community.js";
 import {
 	$,
 	$$,
@@ -18,6 +19,7 @@ import {
 	toastError,
 } from "./core.js";
 import { mountExplainer } from "./explainer.js";
+import { loadNewsCard, mountSecurityNews } from "./news.js";
 
 const state = {
 	exchange: store.get("nvest.exchange", null),
@@ -28,6 +30,7 @@ const state = {
 	status: null,
 	account: null,
 	watchlist: [],
+	newsScope: "all",
 };
 
 const currency = () => (state.exchange === "NGX" ? "₦" : "$");
@@ -318,7 +321,26 @@ function trackSentence(t) {
 	return `${t.wins} of ${t.trades} past ${t.side} signals ${verb} after costs (avg ${signed(t.avgReturnPct)}, ${signed(t.grossAvgReturnPct)} before costs, over ~${Math.round(t.avgSessions)} sessions; ${[t.avgWinPct == null ? "" : `wins ${signed(t.avgWinPct)}`, t.avgLossPct == null ? "" : `losses ${signed(t.avgLossPct)}`].filter(Boolean).join(", ")}).${t.baseRate == null ? " Too little history for this one's own random-entry baseline." : ` A random ${t.side === "BUY" ? "entry" : "exit"} worked ${t.baseRate}% of the time.`}`;
 }
 
-function signalSection(r, cur, confidence) {
+/** What was read about volume, the market's trend and the news, and whether any of it has been shown to matter. */
+function outlookSection(notes, confidence) {
+	if (!notes?.length) return "";
+	const mark = { supports: "✓", cautions: "⚠", info: "•" };
+	const adj = confidence?.adjustment;
+	const adjusted = adj
+		? `<p class="small">Adjusted ${adj.points > 0 ? "+" : ""}${adj.points} points for ${adj.factors.map((f) => esc(f.label.toLowerCase())).join(" and ")}, because live results have shown ${adj.factors.length > 1 ? "them" : "it"} to matter.</p>`
+		: "";
+	return `<div class="outlook"><b class="small">Context</b>
+		<ul>${notes
+			.map(
+				(n) =>
+					`<li class="${n.lean}"><span aria-hidden="true">${mark[n.lean]}</span> ${esc(n.text)}${n.proven ? ` <span class="rate ${n.proven === "helps" ? "good" : "weak"}">${n.proven === "helps" ? "has helped" : "has hurt"} in live results</span>` : ""}</li>`,
+			)
+			.join("")}</ul>
+		${adjusted}
+		<p class="muted small">These readings don't change the estimate until live results show they matter. <a href="/track-record" target="_blank" rel="noopener">See the evidence</a>.</p></div>`;
+}
+
+function signalSection(r, cur, confidence, outlook = []) {
 	const rules = r.rules;
 	const cost = r.call?.track.costPct ?? r.track.BUY.costPct;
 	const how = `<details class="how"><summary>How signals and success rates work</summary>
@@ -346,6 +368,7 @@ function signalSection(r, cur, confidence) {
 		<p class="small">${esc(c.reason)}</p>
 		${planText(c.plan, cur)}
 		<p class="small">${esc(confidenceSentence(confidence))}</p>
+		${outlookSection(outlook, confidence)}
 		<p class="small muted">${esc(trackSentence(c.track))}</p>
 		${how}
 	</div>`;
@@ -491,7 +514,7 @@ function liveLabel(q) {
 	return { cls: "closed", text: "Market closed", title: `Showing the last close · ${q.session}` };
 }
 
-function renderSecurity({ report: r, history, watched, confidence, hindsight }) {
+function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight }) {
 	const s = r.security;
 	const i = r.indicators;
 	const cur = s.currency === "NGN" ? "₦" : s.currency === "USD" ? "$" : `${s.currency} `;
@@ -547,7 +570,11 @@ function renderSecurity({ report: r, history, watched, confidence, hindsight }) 
 		<div class="legend" id="legend"></div>
 		<div class="perf">${perf}</div>
 		<h3>Signal</h3>
-		${signalSection(r, cur, confidence)}
+		${signalSection(r, cur, confidence, outlook)}
+		<h3>News</h3>
+		<div id="d-news"><div class="skeleton"></div></div>
+		<h3>Community</h3>
+		<div id="d-community"></div>
 		<h3>Hindsight: best trade &amp; worst fall</h3>
 		${hindsightSection(hindsight, cur)}
 		<h3>How much to buy?</h3>
@@ -710,6 +737,8 @@ function renderSecurity({ report: r, history, watched, confidence, hindsight }) 
 	poll();
 
 	loadSecurityExtras(s).catch(() => undefined);
+	mountSecurityNews($("#d-news"), s.exchange, s.symbol);
+	mountCommunity($("#d-community"), { exchange: s.exchange, symbol: s.symbol, account: state.account });
 	const sizer = $("#sizer");
 	sizer.addEventListener("submit", (e) => {
 		e.preventDefault();
@@ -769,6 +798,14 @@ function renderSecurity({ report: r, history, watched, confidence, hindsight }) 
 // Signals
 // ---------------------------------------------------------------------------
 
+/** A small warning on a signal list row when something in its context cuts against the call. */
+function caution(i) {
+	const notes = (i.outlook ?? []).filter((n) => n.lean === "cautions");
+	return notes.length
+		? `<span class="ctx-flag" title="${esc(notes.map((n) => n.text).join(" "))}">⚠ ${notes.length}</span>`
+		: "";
+}
+
 async function loadSignals() {
 	const box = $("#signals");
 	const side = state.signalSide;
@@ -788,7 +825,7 @@ async function loadSignals() {
 		return `<li><button type="button" data-open="${esc(i.exchange)}:${esc(i.symbol)}" title="${esc(i.call.reason)}">
 			<span class="sym"><span><b>${esc(i.symbol)}</b><span class="signal ${side} small">${i.call.strength}</span></span><span class="name">${esc(i.name)}</span></span>
 			<span class="lv"><span>${cur}${fmtPrice(i.close)} ${chg(i.changePct)}</span><span class="muted small">${levels}</span></span>
-			${confidenceBadge(i.confidence)}
+			${caution(i)}${confidenceBadge(i.confidence)}
 		</button></li>`;
 	};
 	const word = side === "BUY" ? "buy" : "sell";
@@ -1178,9 +1215,21 @@ async function refreshAccount() {
 	}
 }
 
+function loadCommunityCard() {
+	mountCommunity($("#community"), { exchange: state.exchange, account: state.account });
+	return loadTrending($("#trending"), state.exchange);
+}
+
 async function refreshAll() {
 	const results = await Promise.allSettled([loadMarket(), loadWatchlist(), loadAlerts(), loadPortfolio()]);
-	await Promise.allSettled([loadScreen(), loadSignals(), loadDividends(), loadHindsightScan()]);
+	await Promise.allSettled([
+		loadScreen(),
+		loadSignals(),
+		loadDividends(),
+		loadHindsightScan(),
+		loadNewsCard(state),
+		loadCommunityCard(),
+	]);
 	const failed = results.find((r) => r.status === "rejected");
 	if (failed && failed.reason.status !== 401) toastError(failed.reason);
 }
@@ -1242,6 +1291,13 @@ function wireEvents() {
 			state.movers = b.dataset.movers;
 			selectTab("[data-movers]", (x) => x === b);
 			renderMovers();
+		});
+	}
+
+	for (const b of $$("[data-news-scope]")) {
+		b.addEventListener("click", () => {
+			state.newsScope = b.dataset.newsScope;
+			loadNewsCard(state).catch(toastError);
 		});
 	}
 
