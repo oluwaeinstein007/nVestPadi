@@ -12,9 +12,16 @@
 import { costsFor } from "../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
 import { describeEdge } from "../analysis/edge.js";
-import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
+import {
+	describeCapture,
+	hindsightWindows,
+	hindsightWindowsFor,
+	vsIdeal,
+	windowSessions,
+} from "../analysis/hindsight.js";
 import { signalIdeas, signalSummaries, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
+import { describeReality } from "../analysis/naira.js";
 import { TONE_THRESHOLD } from "../analysis/sentiment.js";
 import type { App } from "../app.js";
 import { hashToken, randomToken } from "../lib/crypto.js";
@@ -85,6 +92,11 @@ export const BOT_COMMANDS: BotCommand[] = [
 		name: "hindsight",
 		description: "Best trade and worst fall in hindsight, and what a price you paid captured",
 		arg: { name: "args", description: "symbol [price paid], e.g. GTCO 52.5", required: true },
+	},
+	{
+		name: "naira",
+		description: "Naira reality: dollar rate, inflation and T-bills, or a stock's real return",
+		arg: { name: "symbol", description: "optional: GTCO, AAPL, BTC", required: false },
 	},
 	{
 		name: "size",
@@ -179,6 +191,8 @@ export class BotService {
 				return this.news(arg, ctx);
 			case "hindsight":
 				return this.hindsight(arg);
+			case "naira":
+				return this.naira(arg.trim());
 			case "size":
 				return this.size(arg);
 			case "record":
@@ -442,6 +456,28 @@ export class BotService {
 		].join("\n");
 	}
 
+	/** "/naira": the dollar rate, inflation and T-bill rates; "/naira GTCO": a stock's return four ways. */
+	private async naira(symbol: string): Promise<string> {
+		const m = await this.app.macro.snapshot();
+		if (!symbol) {
+			if (!m.fx && !m.inflation && !m.tbills.length) return "No naira data yet: it arrives with the next NGX sync.";
+			const lines = ["**Naira reality**: what a naira saving has to beat"];
+			if (m.fx)
+				lines.push(
+					`Dollar: ₦${m.fx.rate.toLocaleString("en-NG")}${m.fx.nairaVsUsdPct === null ? "" : ` (naira ${pct(m.fx.nairaVsUsdPct)} vs the dollar in a year)`}`,
+				);
+			if (m.inflation) lines.push(`Inflation: ${m.inflation.pct}% a year (${m.inflation.month})`);
+			for (const t of m.tbills) lines.push(`${t.tenor}-day T-bill: ${t.yieldPct}% a year (auction ${t.date})`);
+			lines.push("Try /naira GTCO for a stock's return in naira, in dollars, after inflation and against a T-bill.");
+			return lines.join("\n");
+		}
+		const t = await this.app.market.resolve(symbol);
+		const windows = await this.app.macro.reality(t.exchange, t.symbol);
+		if (!windows.length) return `${t.symbol}: needs about three months of price history and the naira data first.`;
+		const cur = (await this.app.db.market.latestQuote(t.exchange, t.symbol))?.currency ?? "";
+		return [`**${t.symbol} in real terms** (before costs)`, ...windows.map((w) => describeReality(w, cur))].join("\n");
+	}
+
 	/** "/hindsight GTCO", "/hindsight GTCO 52.5": best trade and worst fall, and how a price paid compares. */
 	private async hindsight(arg: string): Promise<string> {
 		const [symbol, paidText] = arg.split(/\s+/).filter(Boolean);
@@ -452,7 +488,7 @@ export class BotService {
 		const t = await this.app.market.resolve(symbol);
 		const bars = await this.app.db.market.history(t.exchange, t.symbol, 730);
 		const costs = costsFor(t.exchange);
-		const windows = hindsightWindows(bars, costs);
+		const windows = hindsightWindows(bars, costs, hindsightWindowsFor(t.exchange));
 		if (!windows.length) return `${t.symbol}: needs about three months of price history first.`;
 		const cur = (await this.app.db.market.latestQuote(t.exchange, t.symbol))?.currency ?? "";
 		const lines = windows.map((w) => {
@@ -469,7 +505,7 @@ export class BotService {
 		if (paid !== undefined) {
 			// The longest window the history covers, so a short history is never passed off as a year.
 			const w = windows.at(-1) as (typeof windows)[number];
-			const sessions = HINDSIGHT_WINDOWS.find((x) => x.label === w.label)?.sessions ?? w.sessions;
+			const sessions = windowSessions(t.exchange, w.label) ?? w.sessions;
 			const v = vsIdeal(bars.slice(-sessions), paid, bars.at(-1)?.close ?? paid, costs);
 			if (v) {
 				const k = v.capture;

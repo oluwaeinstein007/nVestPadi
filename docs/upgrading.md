@@ -1,5 +1,16 @@
 # Upgrading
 
+## v3.11 → v3.12 (naira reality, broker links, review fixes)
+
+No migration. The naira data is stored in the existing `market_events` table.
+
+- **Naira reality:** with each NGX sync (at most every 6 hours) the app reads the USD/NGN rate from Yahoo (`NGN=X`) and monthly inflation and T-bill auction results from the Central Bank of Nigeria's public API (`www.cbn.gov.ng/api`). Both need outbound access; until the first sync the card stays hidden. `nvest naira --sync` fetches by hand. New `GET /api/macro/ng`; `GET /api/securities/:exchange/:symbol` also returns `naira` and `brokers`; portfolio totals carry `converted`.
+- **`BROKER_LINKS`** (optional) adds "Trade on …" buttons to a stock's panel. An invalid entry stops startup with the reason.
+- **`nvest sync` now waits** for the insider and US dividend refreshes it starts, so a one-shot sync can take a few minutes longer the first time (they used to be cut off when the command exited, and never finished from the CLI).
+- **Crypto hindsight windows count calendar days** (91/182/365): a crypto "1Y" best trade, drawdown or vs-ideal figure now covers a full year, so numbers shown before may change.
+- **Price history starts after a missed reverse split.** Where a stock's close jumps to 5× or more of the day before (a consolidation the source didn't adjust for), charts, signals and hindsight use only the bars after it. Falls and crypto are never trimmed. The live track record keeps reading prices as stored, and a signal logged before such a break is only scored on the bars before it.
+- `.env.example` no longer carries a filled-in `SEC_USER_AGENT`: set your own contact email.
+
 ## v3.10 → v3.11 (backfill from the dashboard)
 
 No migration.

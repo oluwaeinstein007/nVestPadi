@@ -4,7 +4,7 @@ import { slices, valuesList } from "../driver.js";
 import { str } from "../rows.js";
 
 /** Kinds of non-price data stored per security and day. */
-export type EventKind = "funding" | "insider_buy";
+export type EventKind = "funding" | "insider_buy" | "fx" | "inflation" | "tbill";
 
 export interface MarketEvent {
 	exchange: Exchange;
@@ -16,7 +16,7 @@ export interface MarketEvent {
 	value: number;
 }
 
-/** Data beyond prices that signal rules use: crypto futures funding, insider purchases. */
+/** Data beyond prices: crypto futures funding, insider purchases, and Nigerian FX, inflation and T-bill rates. */
 export class EventRepository {
 	constructor(private readonly db: Database) {}
 

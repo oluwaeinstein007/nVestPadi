@@ -24,6 +24,7 @@ import { InsiderService } from "./services/insiderService.js";
 import { InsightService } from "./services/insightService.js";
 import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
+import { MacroService } from "./services/macroService.js";
 import { type Mailer, createMailer } from "./services/mailer.js";
 import { MarketService, type SyncResult } from "./services/marketService.js";
 import { NewsService } from "./services/newsService.js";
@@ -70,6 +71,8 @@ export interface App {
 	insiders: InsiderService;
 	/** US dividend calendar and crypto staking yields. */
 	payouts: PayoutService;
+	/** USD/NGN, Nigerian inflation and T-bill rates (naira reality). */
+	macro: MacroService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -87,6 +90,8 @@ export interface App {
 		ledger: LedgerUpdate[];
 	}>;
 	doctor(): Promise<HealthCheck[]>;
+	/** Resolves once background work started by a sync (insider purchases, US dividend calendar) has finished. */
+	idle(): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -138,8 +143,18 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		market.loadHistory(symbol, { exchange: "US", range: "2y" }),
 	);
 	const payouts = new PayoutService(db);
+	const macro = new MacroService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
+
+	// Work a sync starts but doesn't wait for. The server just lets it run; a one-shot CLI command waits for it
+	// (`idle`) before closing the database, or the work would fail halfway with "database is not open".
+	const pending = new Set<Promise<unknown>>();
+	const inBackground = (label: string, task: () => Promise<unknown>) => {
+		const run = task().catch((err) => logger.warn(`${label} failed`, { error: errorMessage(err) }));
+		pending.add(run);
+		void run.finally(() => pending.delete(run));
+	};
 
 	const app: App = {
 		config,
@@ -168,6 +183,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		funding,
 		insiders,
 		payouts,
+		macro,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -191,14 +207,12 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 			// The US insider rule reads insider purchases: refreshed at most every few hours, in the background (a first
 			// run with SEC EDGAR reads hundreds of filings and takes minutes; the next scan picks the new data up).
 			if (results.some((r) => r.exchange === "US")) {
-				void insiders.sync().catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
+				inBackground("insider purchases sync", () => insiders.sync());
+				// The US dividend calendar is a few dozen small requests, refreshed at most every few hours.
+				inBackground("US dividend calendar sync", () => payouts.sync());
 			}
-			// The US dividend calendar is a few dozen small requests: refresh it in the background, at most every few hours.
-			if (results.some((r) => r.exchange === "US")) {
-				void payouts
-					.sync()
-					.catch((err) => logger.warn("US dividend calendar sync failed", { error: errorMessage(err) }));
-			}
+			// The naira's dollar rate, inflation and T-bill rates: a few small requests, at most every few hours.
+			if (results.some((r) => r.exchange === "NGX")) inBackground("naira data sync", () => macro.sync());
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {
 				try {
@@ -348,6 +362,10 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 
 			for (const warning of config.warnings) checks.push({ name: "Config", status: "warn", detail: warning });
 			return checks;
+		},
+
+		async idle() {
+			while (pending.size) await Promise.allSettled([...pending]);
 		},
 
 		close() {

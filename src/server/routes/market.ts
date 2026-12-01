@@ -3,19 +3,22 @@ import { z } from "zod";
 import { costsFor, roundTripPct } from "../../analysis/costs.js";
 import { dividendCalendar, dividendSummary, settlementDays } from "../../analysis/dividends.js";
 import {
-	HINDSIGHT_WINDOWS,
 	SCAN_SORTS,
+	WINDOW_LABELS,
 	hindsightScan,
 	hindsightWindows,
+	hindsightWindowsFor,
 	rangeVersusTrade,
 	vsIdeal,
 	windowCovered,
+	windowSessions,
 } from "../../analysis/hindsight.js";
 import { callOutlook, factorReport, signalIdeas, signalSummaries, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
 import { type SignalRule, ruleById, ruleFor, rulesFor } from "../../analysis/rules.js";
 import { MIN_TRADES } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
+import { brokerLinksFor } from "../../lib/brokers.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { rateLimiter } from "../../lib/rateLimit.js";
 import { EXCHANGES, type Exchange } from "../../markets/types.js";
@@ -135,10 +138,11 @@ export function marketRoutes(r: Router, app: App) {
 	r.get("/api/securities/:exchange/:symbol", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const report = await app.market.report(ctx.params.symbol as string, exchange);
-		const [history, watched, summary] = await Promise.all([
+		const [history, watched, summary, naira] = await Promise.all([
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			signalSummary(app.db, exchange, report.call?.rule ?? undefined),
+			app.macro.reality(exchange, report.security.symbol),
 		]);
 		const call = report.call ? await callOutlook(app.db, exchange, report.security.symbol, report.call, history) : null;
 		const confidence = call?.confidence ?? null;
@@ -147,10 +151,11 @@ export function marketRoutes(r: Router, app: App) {
 		const edge = { BUY: summary.BUY.edge, SELL: summary.SELL.edge, rule: ruleInfo(rule) };
 		const costs = costsFor(exchange);
 		const hindsight = {
-			windows: hindsightWindows(history, costs),
-			range: rangeVersusTrade(history.slice(-252)),
+			windows: hindsightWindows(history, costs, hindsightWindowsFor(exchange)),
+			range: rangeVersusTrade(history.slice(-(windowSessions(exchange, "1Y") as number))),
 		};
-		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge };
+		const brokers = brokerLinksFor(app.config.brokerLinks, exchange, report.security.symbol);
+		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge, naira, brokers };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------
@@ -158,12 +163,12 @@ export function marketRoutes(r: Router, app: App) {
 		const q = z
 			.object({
 				exchange: exchangeSchema.default("NGX"),
-				window: z.enum(HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]]).default("6M"),
+				window: z.enum(WINDOW_LABELS).default("6M"),
 				sort: z.enum(SCAN_SORTS).default("best"),
 				limit: z.coerce.number().int().min(1).max(200).default(50),
 			})
 			.parse(queryObject(query));
-		const sessions = HINDSIGHT_WINDOWS.find((w) => w.label === q.window)?.sessions ?? 126;
+		const sessions = windowSessions(q.exchange, q.window) as number;
 		return hindsightScan(app.db, q.exchange, { sessions, sort: q.sort, limit: q.limit }).then((scan) => ({
 			...scan,
 			label: q.window,
@@ -175,12 +180,12 @@ export function marketRoutes(r: Router, app: App) {
 			.object({
 				entry: z.coerce.number().positive("Enter the price you paid."),
 				exit: z.coerce.number().positive("Sale price must be greater than 0.").optional(),
-				window: z.enum(HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]]).default("1Y"),
+				window: z.enum(WINDOW_LABELS).default("1Y"),
 			})
 			.parse(queryObject(ctx.query));
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const symbol = (ctx.params.symbol as string).toUpperCase();
-		const sessions = HINDSIGHT_WINDOWS.find((w) => w.label === q.window)?.sessions ?? 252;
+		const sessions = windowSessions(exchange, q.window) as number;
 		const bars = (await app.db.market.history(exchange, symbol, sessions)).slice(-sessions);
 		if (!windowCovered(bars.length, sessions))
 			throw new ValidationError(`Only ${bars.length} sessions of history: not enough for a ${q.window} comparison.`);
@@ -249,6 +254,8 @@ export function marketRoutes(r: Router, app: App) {
 		});
 	});
 	r.get("/api/staking", async () => ({ yields: await app.payouts.stakingYields() }));
+	// Naira reality: the dollar rate, inflation and T-bill rates a naira saver has to beat.
+	r.get("/api/macro/ng", () => app.macro.snapshot());
 	r.get("/api/securities/:exchange/:symbol/dividends", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const symbol = (ctx.params.symbol as string).toUpperCase();

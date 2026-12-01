@@ -105,3 +105,34 @@ describe("dividends in the bots and CLI", () => {
 		await app.db.close();
 	});
 });
+
+describe("background work after a sync", () => {
+	it("lets a one-shot command wait for the insider and dividend refreshes before closing", async () => {
+		const app = await createApp(parseConfig(await testEnv()), { mailer: new TestMailer() });
+		app.market.sync = async () => ({ exchange: "US", securities: 0, bars: 0, date: null, indexed: 0, failed: [] });
+		let finish = () => {};
+		const done: string[] = [];
+		app.insiders.sync = () =>
+			new Promise((resolve) => {
+				finish = () => {
+					done.push("insiders");
+					resolve({ skipped: false, stored: 0, openInsider: 0, sec: null, discovered: [], errors: [] });
+				};
+			});
+		app.payouts.sync = async () => {
+			done.push("payouts");
+			throw new Error("Nasdaq down");
+		};
+		await app.syncAndAlert(["US"]);
+		let idle = false;
+		const waiting = app.idle().then(() => {
+			idle = true;
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		assert.equal(idle, false, "still waiting for the insider sync");
+		finish();
+		await waiting;
+		assert.deepEqual(done.sort(), ["insiders", "payouts"], "a failure is logged, not thrown");
+		await app.close();
+	});
+});

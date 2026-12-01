@@ -10,6 +10,7 @@ import { KnowledgeBase } from "../src/services/knowledgeBase.js";
 import { createMailer } from "../src/services/mailer.js";
 import { MarketService } from "../src/services/marketService.js";
 import { Notifier } from "../src/services/notifier.js";
+import { lastBreak, sinceLastBreak } from "../src/storage/repositories/market.js";
 import { dropTestDatabases, makeBars, marketOptions, memoryDb, security, seed, user } from "./helpers.js";
 
 after(dropTestDatabases);
@@ -213,5 +214,31 @@ describe("NGX helpers", () => {
 		assert.equal(titleCase("OIL AND GAS"), "Oil and Gas");
 		assert.equal(titleCase("ICT"), "ICT");
 		assert.equal(titleCase("CONSTRUCTION/REAL ESTATE"), "Construction/Real Estate");
+	});
+});
+
+describe("price breaks", () => {
+	it("starts history after a missed split, so a consolidation never reads as a huge gain", async () => {
+		const db = await memoryDb();
+		const closes = [0.45, 0.46, 0.44, 15.17, 11.71, 12, 12.4];
+		await db.market.upsertSecurities([security("CCG", "Cheche", null, "US")]);
+		await db.market.upsertPrices(makeBars("CCG", closes, "US"));
+		const bars = await db.market.history("US", "CCG");
+		assert.deepEqual(
+			bars.map((b) => b.close),
+			[15.17, 11.71, 12, 12.4],
+		);
+		await db.close();
+	});
+
+	it("keeps ordinary history, crashes, and crypto's genuine jumps", () => {
+		assert.equal(
+			sinceLastBreak(makeBars("X", [10, 12, 30, 28, 9, 8])).length,
+			6,
+			"×2.5 and ÷3.1 are moves, not breaks",
+		);
+		assert.equal(sinceLastBreak(makeBars("X", [50, 48, 4, 3.5])).length, 4, "a crash keeps its loss");
+		assert.equal(sinceLastBreak(makeBars("PEPE", [0.1, 0.11, 0.9, 1], "CRYPTO")).length, 4, "coins can multiply");
+		assert.equal(lastBreak(makeBars("X", [0.4, 0.41, 14, 13], "US")), 2);
 	});
 });

@@ -35,8 +35,8 @@ src/
 │   ├── marketService.ts     sources → SQLite (→ knowledge base)
 │   ├── knowledgeBase.ts     embed + upsert + search; URL/file ingestion
 │   └── insightService.ts    grounded "ask" (context assembly + LLM)
-├── analysis/           technicalAnalysis (pure indicators) · report · market (breadth, screener) · signals · confidence · hindsight (best trade, drawdown, capture ratio)
-├── markets/            ngx (board + afx history) · yahoo (US prices, venue) · nasdaq (US sector/industry/cap) · coingecko (crypto) · types
+├── analysis/           technicalAnalysis (pure indicators) · report · market (breadth, screener) · signals · confidence · hindsight (best trade, drawdown, capture ratio) · naira (returns in naira/dollars, after inflation, vs T-bills)
+├── markets/            ngx (board + afx history) · yahoo (US prices, venue) · nasdaq (US sector/industry/cap) · coingecko (crypto) · ngMacro (USD/NGN, CBN inflation and T-bills) · types
 ├── ingestion/          webCrawler, documentParser (PDF/HTML/CSV/…), textSplitter
 ├── storage/
 │   ├── database.ts     connection, migrations, transactions, statement cache
@@ -90,6 +90,7 @@ holdings                      per-user positions (quantity, average cost)
 posts, comments, post_likes   per-stock community (stance bullish/bearish/neutral); reports keep their history so reviewed items aren't re-hidden
 news_items, news_links        headline, snippet, link, tone; links (exchange, symbol) say which stocks a story is about
 signal_log.factors            JSON of the context readings taken when the signal was logged
+market_events                 non-price series per security and day: crypto funding, insider buys, and (under NGX) USDNGN fx, CPI inflation, NTB91/182/364 T-bill rates
 job_state                     idempotency keys for jobs: digest:<MARKET>:<day>, enrich:US:<day>, history:<MARKET>:<SYM>
 securities.venue/industry/market_cap/source_id   listing metadata; source_id = CoinGecko coin id
 ```

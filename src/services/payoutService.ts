@@ -67,12 +67,13 @@ export class PayoutService {
 	async sync(now = new Date(), options: { force?: boolean } = {}): Promise<PayoutSyncResult> {
 		const result: PayoutSyncResult = { skipped: false, days: 0, stored: 0, errors: [] };
 		if (this.running) return { ...result, skipped: true };
-		const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
-		if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
-		const symbols = new Set((await this.db.market.latestQuotes("US")).map((q) => q.symbol));
-		if (!symbols.size) return { ...result, skipped: true };
+		// Taken before the first await, so two calls can never both start.
 		this.running = true;
 		try {
+			const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
+			if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
+			const symbols = new Set((await this.db.market.latestQuotes("US")).map((q) => q.symbol));
+			if (!symbols.size) return { ...result, skipped: true };
 			const day = (offset: number) => isoDate(new Date(now.getTime() + offset * 86_400_000));
 			const dates: string[] = [];
 			for (let i = -BEHIND_DAYS; i <= AHEAD_DAYS; i++) if (isWeekday(day(i))) dates.push(day(i));

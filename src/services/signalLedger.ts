@@ -20,6 +20,7 @@ import { isoDate, round } from "../lib/util.js";
 import { isMarketOpen } from "../markets/hours.js";
 import { EXCHANGES, type Exchange, type PriceBar } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
+import { firstBreakAfter } from "../storage/repositories/market.js";
 import type { LoggedSignal, SignalProgress } from "../storage/repositories/signalLog.js";
 
 export interface LedgerUpdate {
@@ -144,7 +145,11 @@ export class SignalLedger {
 		const today = isoDate(now);
 		const open = isMarketOpen(exchange, now);
 		for (const s of await this.db.signals.unresolved(exchange)) {
-			const history = await this.db.market.history(exchange, s.symbol, 730);
+			// As stored: a logged entry must never move. After a price break (missed split) the stop and target are on the
+			// old basis, so a signal seen before it is only scored on the bars before it.
+			const raw = await this.db.market.history(exchange, s.symbol, 730, { raw: true });
+			const brk = firstBreakAfter(raw, s.seenDate);
+			const history = brk > 0 ? raw.slice(0, brk) : raw;
 			const bars = open && history.at(-1)?.date === today ? history.slice(0, -1) : history;
 			const p = score(s, bars);
 			if (!p) continue;
@@ -191,7 +196,7 @@ export class SignalLedger {
 			const key = `${s.exchange}:${s.symbol}`;
 			let bars = histories.get(key);
 			if (!bars) {
-				bars = await this.db.market.history(s.exchange, s.symbol, 730);
+				bars = await this.db.market.history(s.exchange, s.symbol, 730, { raw: true });
 				histories.set(key, bars);
 			}
 			const stretch = bars.filter((b) => b.date >= (s.entryDate as string) && b.date <= (s.exitDate as string));

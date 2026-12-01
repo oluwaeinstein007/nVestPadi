@@ -321,6 +321,30 @@ describe("hindsight in the CLI and bot", () => {
 		await app.close();
 	});
 
+	it("counts crypto windows in calendar days, since crypto trades every day", async () => {
+		const app = await setup();
+		const closes = Array.from({ length: 400 }, (_, i) => 100 + Math.sin(i / 9) * 10 + i / 10);
+		const start = new Date(Date.now() - 399 * 86_400_000).toISOString().slice(0, 10);
+		await app.db.market.upsertSecurities([security("BTC", "Bitcoin", null, "CRYPTO")]);
+		await app.db.market.upsertPrices(makeBars("BTC", closes, "CRYPTO", start));
+		const r = (await run(app, ["BTC"], { exchange: "CRYPTO", entry: "100" })) as {
+			windows: { label: string; sessions: number }[];
+			vsIdeal: { sessions: number };
+		};
+		assert.deepEqual(
+			r.windows.map((w) => [w.label, w.sessions]),
+			[
+				["3M", 91],
+				["6M", 182],
+				["1Y", 365],
+			],
+		);
+		assert.equal(r.vsIdeal.sessions, 365, "a year of crypto is 365 days, not 252");
+		const scan = (await run(app, [], { exchange: "CRYPTO", window: "1Y" })) as { window: number };
+		assert.equal(scan.window, 365);
+		await app.close();
+	});
+
 	it("ranks a market, and rejects a bad window or sort", async () => {
 		const app = await setup();
 		const scan = (await run(app, [], { window: "3M", sort: "drawdown" })) as { rows: { symbol: string }[] };

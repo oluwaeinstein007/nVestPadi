@@ -29,6 +29,8 @@ import {
 import type { Database } from "../storage/database.js";
 
 const EVERY_HOURS = 6;
+/** A run where every source failed is retried this soon instead. */
+const RETRY_AFTER_MS = 30 * 60_000;
 const BACKFILL_DAYS = 730 + 30;
 const SEC_FIRST_DAYS = 60;
 const OVERLAP_DAYS = 7;
@@ -101,6 +103,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class InsiderService {
 	private secTickers: Map<string, number> | null = null;
+	private running = false;
 
 	constructor(
 		private readonly db: Database,
@@ -120,17 +123,34 @@ export class InsiderService {
 			discovered: [],
 			errors: [],
 		};
-		const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
-		if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
-		// Stocks being synced: recent quotes (configured, watched or discovered), plus discoveries still in their window.
-		const quotes = await this.db.market.latestQuotes("US");
-		const newest = quotes.reduce((max, q) => (q.date > max ? q.date : max), "");
-		const active = newest ? day(new Date(`${newest}T00:00:00Z`), -ACTIVE_DAYS) : "";
-		const symbols = new Set(quotes.filter((q) => q.date >= active).map((q) => q.symbol));
-		for (const s of await discoveredSymbols(this.db, now)) symbols.add(s);
-		if (!symbols.size) return { ...result, skipped: true };
-		await this.db.jobs.set(RUN_KEY, String(now.getTime()));
+		if (this.running) return { ...result, skipped: true };
+		// Taken before the first await, and held until the run is recorded, so two calls can never both start.
+		this.running = true;
+		try {
+			const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
+			if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
+			// Stocks being synced: recent quotes (configured, watched or discovered), plus discoveries still in their window.
+			const quotes = await this.db.market.latestQuotes("US");
+			const newest = quotes.reduce((max, q) => (q.date > max ? q.date : max), "");
+			const active = newest ? day(new Date(`${newest}T00:00:00Z`), -ACTIVE_DAYS) : "";
+			const symbols = new Set(quotes.filter((q) => q.date >= active).map((q) => q.symbol));
+			for (const s of await discoveredSymbols(this.db, now)) symbols.add(s);
+			if (!symbols.size) return { ...result, skipped: true };
+			await this.fetchAndStore(result, symbols, now);
+			// Recorded after the work, so a run cut short is retried; one where every source failed is retried soon.
+			const failedAll = result.openInsider === null && result.sec === null;
+			await this.db.jobs.set(
+				RUN_KEY,
+				String(failedAll ? now.getTime() - (EVERY_HOURS * 3_600_000 - RETRY_AFTER_MS) : now.getTime()),
+			);
+			if (result.errors.length) logger.warn("insider purchases sync incomplete", { errors: result.errors });
+			return result;
+		} finally {
+			this.running = false;
+		}
+	}
 
+	private async fetchAndStore(result: InsiderSyncResult, symbols: Set<string>, now: Date): Promise<void> {
 		const through = await this.db.jobs.get(STATE_KEY);
 		const since = through ? day(new Date(`${through}T00:00:00Z`), -OVERLAP_DAYS) : day(now, -BACKFILL_DAYS);
 		const today = day(now);
@@ -182,8 +202,6 @@ export class InsiderService {
 		// EDGAR. Otherwise the same stretch is fetched again next time; rows already stored are just overwritten.
 		const covered = openInsiderComplete || (through !== null && result.sec !== null);
 		if (covered) await this.db.jobs.set(STATE_KEY, today);
-		if (result.errors.length) logger.warn("insider purchases sync incomplete", { errors: result.errors });
-		return result;
 	}
 
 	/**
