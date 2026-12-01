@@ -339,27 +339,44 @@ export const marketCommands: Record<string, Command> = {
 		},
 	},
 	dividends: {
-		usage: "dividends [SYMBOL] [--sync]",
-		summary: "NGX dividend calendar (buy-by, qualification and payment dates, yields), or one stock's payout history",
-		options: { sync: { type: "boolean" } },
+		usage: "dividends [SYMBOL] [--exchange NGX|US|CRYPTO] [--sync]",
+		summary:
+			"Dividend calendar (NGX: buy-by, qualification and payment dates; US: ex-dividend dates; crypto: staking yields), or one stock's payout history",
+		options: { ...exchangeFlag, sync: { type: "boolean" } },
 		async run(app, args, flags, json) {
+			const requested = parseExchange(str(flags.exchange));
 			if (flags.sync) {
-				const r = await app.disclosures.sync();
-				if (!json)
-					out(
-						c.dim(
-							`  ${r.fetched} filings fetched · ${r.noticesRead} read · ${r.dividendsFound} dividends · ${r.scanned} scanned · ${r.transcribed} transcribed`,
-						),
-					);
+				if (requested === "US") {
+					const r = await app.payouts.sync(new Date(), { force: true });
+					if (!json)
+						out(
+							c.dim(
+								`  ${r.days} days read · ${r.stored} US dividends stored${r.errors.length ? ` · ${r.errors.length} failed` : ""}`,
+							),
+						);
+				} else {
+					const r = await app.disclosures.sync();
+					if (!json)
+						out(
+							c.dim(
+								`  ${r.fetched} filings fetched · ${r.noticesRead} read · ${r.dividendsFound} dividends · ${r.scanned} scanned · ${r.transcribed} transcribed`,
+							),
+						);
+				}
 			}
 			const today = new Date().toISOString().slice(0, 10);
 			if (args[0]) {
-				const symbol = args[0].toUpperCase();
-				const d = await dividendSummary(app.db, "NGX", symbol, today);
+				// A ticker we don't know is treated as an NGX one, as before: it just has no dividends on record.
+				const target = await app.market.resolve(args[0], requested).catch(() => null);
+				const exchange = target?.exchange ?? requested ?? "NGX";
+				const symbol = target?.symbol ?? args[0].toUpperCase();
+				if (exchange === "US") await app.payouts.ensureHistory(symbol);
+				const d = await dividendSummary(app.db, exchange, symbol, today);
 				if (json) return d;
+				const cur = exchange === "US" ? "$" : "₦";
 				out(
 					heading(
-						`NGX:${symbol} dividends`,
+						`${exchange}:${symbol} dividends`,
 						d.history.length ? `${d.history.length} payouts on record` : "none on record",
 					),
 				);
@@ -367,22 +384,51 @@ export const marketCommands: Record<string, Command> = {
 					kv([
 						[
 							"Past 12 months",
-							d.trailingCount ? `₦${d.trailingAmount} per share in ${d.trailingCount} payout(s)` : "—",
+							d.trailingCount ? `${cur}${d.trailingAmount} per share in ${d.trailingCount} payout(s)` : "—",
 						],
 						["Trailing yield", d.trailingYieldPct === null ? "—" : `${d.trailingYieldPct}%`],
 						["Next", d.next ? describeDividend(d.next) : "none announced"],
 					]),
 				);
-				if (d.history.length) out(`\n${dividendTable(d.history)}`);
+				if (d.history.length) out(`\n${dividendTable(d.history, false, exchange === "US")}`);
 				return;
 			}
-			const events = await dividendCalendar(app.db, "NGX", { today });
+			const exchange = requested ?? "NGX";
+			if (exchange === "CRYPTO") {
+				const yields = await app.payouts.stakingYields();
+				if (json) return yields;
+				out(heading("Crypto staking yields", "coins pay no dividends; this is the nearest thing"));
+				out(
+					yields.length
+						? table(yields, [
+								{ header: "Coin", value: (y) => c.bold(y.symbol) },
+								{ header: "Token", value: (y) => `${y.token} (${y.protocol})` },
+								{ header: "Network", value: (y) => y.network },
+								{ header: "APY", value: (y) => `${y.apy}%`, align: "right" },
+								{ header: "Staked", value: (y) => (y.tvlUsd ? `$${compact(y.tvlUsd)}` : "—"), align: "right" },
+							])
+						: c.dim("  Staking yields are unavailable right now."),
+				);
+				out(
+					c.dim(
+						"\n  Paid in the coin itself. Staking carries smart-contract, slashing and withdrawal risks. Not advice.",
+					),
+				);
+				return;
+			}
+			const events = await dividendCalendar(app.db, exchange, { today });
 			if (json) return events;
-			out(heading("NGX dividend calendar", `${events.length} payouts`));
-			out(events.length ? dividendTable(events, true) : c.dim("  None on record yet. Run with --sync."));
+			out(heading(`${exchange} dividend calendar`, `${events.length} payouts`));
+			out(
+				events.length
+					? dividendTable(events, true, exchange === "US")
+					: c.dim(`  None on record yet. Run with --sync${exchange === "US" ? " --exchange US" : ""}.`),
+			);
 			out(
 				c.dim(
-					"\n  Buy by = two trading days before qualification (T+2 settlement; holidays not counted), so check with your broker.",
+					exchange === "US"
+						? "\n  Own the stock before its ex-dividend date. Buy by = the trading day before it (T+1 settlement; holidays not counted), so check with your broker."
+						: "\n  Buy by = two trading days before qualification (T+2 settlement; holidays not counted), so check with your broker.",
 				),
 			);
 		},
@@ -764,20 +810,24 @@ const STATUS: Record<DividendEvent["status"], string> = {
 
 function describeDividend(d: DividendEvent): string {
 	const money = `${d.currency === "NGN" ? "₦" : "$"}${d.amount}`;
-	const dates = d.qualificationDate
-		? `qualify ${d.qualificationDate} (buy by ${d.buyBy}), paid ${d.paymentDate ?? "TBA"}`
-		: "dates not announced";
+	const dates = d.exDate
+		? `ex-date ${d.exDate} (buy by ${d.buyBy}), paid ${d.paymentDate ?? "TBA"}`
+		: d.qualificationDate
+			? `qualify ${d.qualificationDate} (buy by ${d.buyBy}), paid ${d.paymentDate ?? "TBA"}`
+			: "dates not announced";
 	return `${money} ${d.kind}${d.payoutYieldPct === null ? "" : ` (${d.payoutYieldPct}%)`} · ${dates}`;
 }
 
-function dividendTable(events: DividendEvent[], withSymbol = false): string {
+function dividendTable(events: DividendEvent[], withSymbol = false, us = false): string {
 	return table(events, [
 		...(withSymbol ? [{ header: "Symbol", value: (d: DividendEvent) => c.bold(d.symbol) }] : []),
 		{ header: "Kind", value: (d) => d.kind },
 		{ header: "Amount", value: (d) => `${d.currency === "NGN" ? "₦" : "$"}${d.amount}`, align: "right" },
 		{ header: "Yield", value: (d) => (d.payoutYieldPct === null ? "—" : `${d.payoutYieldPct}%`), align: "right" },
 		{ header: "Buy by", value: (d) => d.buyBy ?? "—" },
-		{ header: "Qualify", value: (d) => d.qualificationDate ?? "—" },
+		us
+			? { header: "Ex-date", value: (d: DividendEvent) => d.exDate ?? "—" }
+			: { header: "Qualify", value: (d: DividendEvent) => d.qualificationDate ?? "—" },
 		{ header: "Paid", value: (d) => d.paymentDate ?? "—" },
 		{
 			header: "Status",

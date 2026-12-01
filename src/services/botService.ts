@@ -69,8 +69,12 @@ export const BOT_COMMANDS: BotCommand[] = [
 	},
 	{
 		name: "dividends",
-		description: "NGX dividend calendar, or a stock's dividends and yield",
-		arg: { name: "symbol", description: "optional, e.g. ZENITHBANK", required: false },
+		description: "Dividend calendar (NGX, US) or crypto staking yields, or a stock's dividends and yield",
+		arg: {
+			name: "symbol",
+			description: "optional: a market (us, ngx, crypto) or a ticker, e.g. ZENITHBANK, KO",
+			required: false,
+		},
 	},
 	{
 		name: "news",
@@ -170,7 +174,7 @@ export class BotService {
 			case "signals":
 				return this.signals(arg, ctx);
 			case "dividends":
-				return this.dividends(arg.trim().toUpperCase());
+				return this.dividends(arg.trim(), ctx);
 			case "news":
 				return this.news(arg, ctx);
 			case "hindsight":
@@ -345,37 +349,70 @@ export class BotService {
 			.trim();
 	}
 
-	/** "/dividends": upcoming NGX payouts you can still qualify for; "/dividends MTNN": one stock's record. */
-	private async dividends(symbol: string): Promise<string> {
+	/**
+	 * "/dividends" (your default market) or "/dividends us": payouts you can still get; "/dividends crypto": staking
+	 * yields (coins pay no dividends); "/dividends MTNN" or "/dividends KO": one stock's record.
+	 */
+	private async dividends(arg: string, ctx: BotContext): Promise<string> {
 		const line = (d: DividendEvent) => {
 			const amount = `${d.currency === "NGN" ? "₦" : "$"}${d.amount}`;
 			const yieldText = d.payoutYieldPct === null ? "" : ` (${d.payoutYieldPct}%)`;
-			const dates = d.qualificationDate
-				? `buy by ${d.buyBy}, qualify ${d.qualificationDate}, paid ${d.paymentDate ?? "TBA"}`
-				: "dates not announced";
+			const dates = d.exDate
+				? `buy by ${d.buyBy}, ex-date ${d.exDate}, paid ${d.paymentDate ?? "TBA"}`
+				: d.qualificationDate
+					? `buy by ${d.buyBy}, qualify ${d.qualificationDate}, paid ${d.paymentDate ?? "TBA"}`
+					: "dates not announced";
 			return `${amount} ${d.kind}${yieldText} · ${dates}`;
 		};
-		if (symbol) {
-			const s = await dividendSummary(this.app.db, "NGX", symbol);
-			if (!s.history.length) return `No dividends on record for ${symbol} (NGX notices since about a year ago).`;
+		const market = parseExchangeLoose(arg);
+		if (arg && !market) {
+			const { symbol, exchange: asked } = this.parseSymbolArg(arg);
+			// An unknown ticker is treated as an NGX one: it just has no dividends on record.
+			const target = await this.app.market.resolve(symbol, asked).catch(() => null);
+			const exchange = target?.exchange ?? asked ?? "NGX";
+			if (exchange === "CRYPTO")
+				return `${symbol} is a coin: coins pay no dividends. /dividends crypto lists staking yields.`;
+			if (exchange === "US") await this.app.payouts.ensureHistory(symbol);
+			const s = await dividendSummary(this.app.db, exchange, symbol);
+			const cur = exchange === "US" ? "$" : "₦";
+			if (!s.history.length)
+				return `No dividends on record for ${symbol} (${exchange === "US" ? "the past two years" : "NGX notices since about a year ago"}).`;
 			return [
 				`**${symbol} dividends**`,
 				s.trailingCount
-					? `Past 12 months: ₦${s.trailingAmount} per share${s.trailingYieldPct === null ? "" : ` · yield ${s.trailingYieldPct}%`}`
+					? `Past 12 months: ${cur}${s.trailingAmount} per share${s.trailingYieldPct === null ? "" : ` · yield ${s.trailingYieldPct}%`}`
 					: "",
 				s.next ? `Next: ${line(s.next)}` : "No upcoming payout announced.",
 				"",
-				...s.history.slice(0, 5).map((d) => `• ${d.qualificationDate ?? d.announcedAt.slice(0, 10)}: ${line(d)}`),
+				...s.history
+					.slice(0, 5)
+					.map((d) => `• ${d.exDate ?? d.qualificationDate ?? d.announcedAt.slice(0, 10)}: ${line(d)}`),
 			]
 				.filter((l, i, all) => l !== "" || (all[i - 1] ?? "") !== "")
 				.join("\n");
 		}
-		const open = (await dividendCalendar(this.app.db, "NGX")).filter((d) => d.status === "open").slice(0, 10);
+		const exchange = market ?? ctx.user?.defaultExchange ?? "NGX";
+		if (exchange === "CRYPTO") {
+			const yields = await this.app.payouts.stakingYields();
+			return [
+				"**Crypto staking yields**",
+				"Coins pay no dividends; staking is the nearest thing.",
+				...(yields.length
+					? yields.map((y) => `• **${y.symbol}** ${y.apy}% a year (${y.token} via ${y.protocol}, ${y.network})`)
+					: ["Staking yields are unavailable right now."]),
+				"",
+				"Paid in the coin itself, so not a dollar gain if the price falls. Staking carries smart-contract, slashing and withdrawal risks. Not advice.",
+			].join("\n");
+		}
+		if (exchange === "US") void this.app.payouts.sync().catch(() => undefined);
+		const open = (await dividendCalendar(this.app.db, exchange)).filter((d) => d.status === "open").slice(0, 10);
 		return [
-			"**NGX dividends you can still qualify for**",
+			`**${MARKET_NAMES[exchange]} dividends you can still get**`,
 			...(open.length ? open.map((d) => `🟢 **${d.symbol}** ${line(d)}`) : ["None open right now."]),
 			"",
-			"Buy by = 2 trading days before qualification (T+2), holidays not counted: confirm with your broker. /dividends SYMBOL for one stock.",
+			exchange === "US"
+				? "Own the stock before its ex-dividend date. Buy by = the trading day before it (T+1), holidays not counted: confirm with your broker. /dividends SYMBOL for one stock."
+				: "Buy by = 2 trading days before qualification (T+2), holidays not counted: confirm with your broker. /dividends SYMBOL for one stock.",
 		].join("\n");
 	}
 
