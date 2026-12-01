@@ -1853,8 +1853,13 @@ async function init() {
 		toast(`Welcome, ${state.account.user.name.split(" ")[0]}! Open any stock to see its full report.`);
 		history.replaceState(null, "", location.pathname + location.hash);
 	}
-	const deepLink = /^#(NGX|US|CRYPTO):([\w.-]+)$/.exec(location.hash);
-	if (deepLink) openSecurity(deepLink[1], deepLink[2]);
+	const openFromHash = () => {
+		const deepLink = /^#(NGX|US|CRYPTO):([\w.-]+)$/.exec(location.hash);
+		if (deepLink) openSecurity(deepLink[1], deepLink[2]);
+	};
+	openFromHash();
+	// A shared link opened in a tab already on the dashboard only changes the hash.
+	window.addEventListener("hashchange", openFromHash);
 }
 
 init();

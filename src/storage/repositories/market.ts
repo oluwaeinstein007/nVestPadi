@@ -203,8 +203,25 @@ export class MarketRepository {
 			 ) AS recent ORDER BY date ASC`,
 			[exchange, symbol.toUpperCase(), limit],
 		);
-		return rows.map(toBar);
+		return sinceLastBreak(rows.map(toBar));
 	}
+}
+
+/** A one-session move this large (either way) is taken as a split or a data break, not trading. */
+const BREAK_RATIO = 5;
+
+/**
+ * The bars after the latest price break. Sources sometimes miss a split (Yahoo has no record of some reverse
+ * splits), and a 1-for-35 consolidation would otherwise read as a 3,400% gain: a fake breakout signal, best trade
+ * and backtest. Bars before the break are on a different price basis, so they are left out rather than guessed at.
+ */
+export function sinceLastBreak(bars: PriceBar[]): PriceBar[] {
+	for (let i = bars.length - 1; i > 0; i--) {
+		const prev = (bars[i - 1] as PriceBar).close;
+		const ratio = (bars[i] as PriceBar).close / prev;
+		if (prev > 0 && (ratio >= BREAK_RATIO || ratio <= 1 / BREAK_RATIO)) return bars.slice(i);
+	}
+	return bars;
 }
 
 // -- Batching ------------------------------------------------------------------------------------------------------
