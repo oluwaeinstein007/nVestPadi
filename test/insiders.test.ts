@@ -256,6 +256,31 @@ describe("insider sync", () => {
 		await db.close();
 	});
 
+	it("retries soon when every source failed, and a run cut short isn't counted as done", async () => {
+		const { db } = await setup();
+		let up = false;
+		const sources: InsiderSources = {
+			openInsider: async () => {
+				if (!up) throw new Error("connect ETIMEDOUT");
+				return [purchase({})];
+			},
+			secTickers: async () => new Map(),
+			secFilings: async () => [],
+			secForm4: async () => "",
+		};
+		const service = new InsiderService(db, null, sources, 0);
+		const t0 = Date.parse("2026-12-01T12:00:00Z");
+		const failed = await service.sync(new Date(t0));
+		assert.equal(failed.openInsider, null);
+		assert.ok((await service.sync(new Date(t0 + 10 * 60_000))).skipped, "not hammered straight away");
+		up = true;
+		const retried = await service.sync(new Date(t0 + 31 * 60_000));
+		assert.equal(retried.skipped, false, "retried after 30 minutes, not 6 hours");
+		assert.equal(retried.stored, 1);
+		assert.ok((await service.sync(new Date(t0 + 2 * 3_600_000))).skipped, "a good run waits the usual gap");
+		await db.close();
+	});
+
 	it("turns a stored CEO purchase into a backed US idea", async () => {
 		const { db, bars } = await setup();
 		await db.events.upsert([

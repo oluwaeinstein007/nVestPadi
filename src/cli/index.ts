@@ -91,6 +91,7 @@ async function main() {
 	try {
 		const result = await cmd.run(app, positionals, values as Flags, Boolean(values.json));
 		if (values.json && result !== undefined) out(JSON.stringify(result, null, 2));
+		await app.idle();
 	} finally {
 		await app.close();
 	}

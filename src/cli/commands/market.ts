@@ -3,14 +3,16 @@ import { costsFor } from "../../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../../analysis/dividends.js";
 import { describeEdge } from "../../analysis/edge.js";
 import {
-	HINDSIGHT_WINDOWS,
 	SCAN_SORTS,
 	type ScanSort,
+	WINDOW_LABELS,
 	describeCapture,
 	hindsightScan,
 	hindsightWindows,
+	hindsightWindowsFor,
 	vsIdeal,
 	windowCovered,
+	windowSessions,
 } from "../../analysis/hindsight.js";
 import { factorReport, signalIdeas, signalSummaries, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
@@ -604,8 +606,7 @@ export const marketCommands: Record<string, Command> = {
 		},
 		async run(app, args, flags, json) {
 			const label = (str(flags.window) ?? (args[0] ? "1Y" : "6M")).toUpperCase();
-			const win = HINDSIGHT_WINDOWS.find((w) => w.label === label);
-			if (!win) throw new UsageError(`--window must be one of ${HINDSIGHT_WINDOWS.map((w) => w.label).join(", ")}`);
+			if (!WINDOW_LABELS.includes(label)) throw new UsageError(`--window must be one of ${WINDOW_LABELS.join(", ")}`);
 			const symbol = args[0];
 			const limit = num(flags.limit, "limit");
 			if (limit !== undefined && !(Number.isInteger(limit) && limit > 0))
@@ -620,7 +621,7 @@ export const marketCommands: Record<string, Command> = {
 				const sort = (str(flags.sort) ?? "best") as ScanSort;
 				if (!SCAN_SORTS.includes(sort)) throw new UsageError(`--sort must be one of ${SCAN_SORTS.join(", ")}`);
 				const scan = await hindsightScan(app.db, exchange, {
-					sessions: win.sessions,
+					sessions: windowSessions(exchange, label) as number,
 					sort,
 					limit: limit ?? 20,
 				});
@@ -655,8 +656,8 @@ export const marketCommands: Record<string, Command> = {
 			const target = await app.market.resolve(symbol, parseExchange(str(flags.exchange)));
 			const bars = await app.db.market.history(target.exchange, target.symbol, 730);
 			const costs = costsFor(target.exchange);
-			const windows = hindsightWindows(bars, costs);
-			const sessions = win.sessions;
+			const windows = hindsightWindows(bars, costs, hindsightWindowsFor(target.exchange));
+			const sessions = windowSessions(target.exchange, label) as number;
 			if (entry !== undefined && !windowCovered(bars.length, sessions))
 				throw new UsageError(
 					`Only ${bars.length} sessions of history: not enough for a ${label} comparison. Try a shorter --window or run \`nvest history ${target.symbol}\`.`,

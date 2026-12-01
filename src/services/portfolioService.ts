@@ -3,7 +3,7 @@
  * Totals are per currency — NGN and USD positions are never summed together.
  */
 import { costsFor } from "../analysis/costs.js";
-import { type Drawdown, type VsIdeal, maxDrawdown, vsIdeal } from "../analysis/hindsight.js";
+import { type Drawdown, type VsIdeal, maxDrawdown, vsIdeal, windowSessions } from "../analysis/hindsight.js";
 import { analyzeStored } from "../analysis/signalContext.js";
 import type { AppMode } from "../config.js";
 import { NotFoundError, PlanLimitError, ValidationError } from "../lib/errors.js";
@@ -42,7 +42,8 @@ export interface PositionHindsight {
 }
 
 /** Sessions of history used for a position's hindsight figures (about a year). */
-const HINDSIGHT_SESSIONS = 252;
+/** A year of bars: 252 sessions, or 365 days for crypto. */
+const yearBars = (exchange: Exchange) => windowSessions(exchange, "1Y") as number;
 
 export interface PositionSignal {
 	side: "BUY" | "SELL";
@@ -148,7 +149,7 @@ export class PortfolioService {
 			t.drawdown = portfolioDrawdown(
 				positions
 					.filter((p) => p.currency === t.currency)
-					.map((p) => ({ quantity: p.quantity, bars: (histories.get(p.id) ?? []).slice(-HINDSIGHT_SESSIONS) })),
+					.map((p) => ({ quantity: p.quantity, bars: (histories.get(p.id) ?? []).slice(-yearBars(p.exchange)) })),
 			);
 		}
 		for (const p of positions) {
@@ -226,7 +227,7 @@ function hindsightFor(
 	avgCost: number,
 	price: number | null,
 ): PositionHindsight | null {
-	const bars = allBars.slice(-HINDSIGHT_SESSIONS);
+	const bars = allBars.slice(-yearBars(exchange));
 	if (bars.length < 30 || price === null) return null;
 	const ideal = vsIdeal(bars, avgCost, price, costsFor(exchange));
 	return ideal ? { vsIdeal: ideal, drawdown: maxDrawdown(bars) } : null;

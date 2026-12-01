@@ -208,6 +208,23 @@ export const HINDSIGHT_WINDOWS: { label: string; sessions: number }[] = [
 	{ label: "6M", sessions: 126 },
 	{ label: "1Y", sessions: 252 },
 ];
+/** Crypto trades every day, so its windows count calendar days (as the report's horizons do). */
+const CRYPTO_WINDOWS: typeof HINDSIGHT_WINDOWS = [
+	{ label: "3M", sessions: 91 },
+	{ label: "6M", sessions: 182 },
+	{ label: "1Y", sessions: 365 },
+];
+export const WINDOW_LABELS = HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]];
+
+/** The 3M, 6M and 1Y windows in bars of this market's history. */
+export function hindsightWindowsFor(exchange: Exchange): typeof HINDSIGHT_WINDOWS {
+	return exchange === "CRYPTO" ? CRYPTO_WINDOWS : HINDSIGHT_WINDOWS;
+}
+
+/** Bars in one window ("1Y" → 252 sessions, or 365 days for crypto); undefined for an unknown label. */
+export function windowSessions(exchange: Exchange, label: string): number | undefined {
+	return hindsightWindowsFor(exchange).find((w) => w.label === label)?.sessions;
+}
 
 /** Best trade, buy-and-hold and drawdown over each standard window that the history covers. */
 export function hindsightWindows(bars: PriceBar[], costs: TradingCosts, windows = HINDSIGHT_WINDOWS): WindowStats[] {

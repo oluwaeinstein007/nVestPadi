@@ -87,6 +87,8 @@ export interface App {
 		ledger: LedgerUpdate[];
 	}>;
 	doctor(): Promise<HealthCheck[]>;
+	/** Resolves once background work started by a sync (insider purchases, US dividend calendar) has finished. */
+	idle(): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -141,6 +143,15 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 
 	for (const warning of config.warnings) logger.warn(warning);
 
+	// Work a sync starts but doesn't wait for. The server just lets it run; a one-shot CLI command waits for it
+	// (`idle`) before closing the database, or the work would fail halfway with "database is not open".
+	const pending = new Set<Promise<unknown>>();
+	const inBackground = (label: string, task: () => Promise<unknown>) => {
+		const run = task().catch((err) => logger.warn(`${label} failed`, { error: errorMessage(err) }));
+		pending.add(run);
+		void run.finally(() => pending.delete(run));
+	};
+
 	const app: App = {
 		config,
 		db,
@@ -191,13 +202,9 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 			// The US insider rule reads insider purchases: refreshed at most every few hours, in the background (a first
 			// run with SEC EDGAR reads hundreds of filings and takes minutes; the next scan picks the new data up).
 			if (results.some((r) => r.exchange === "US")) {
-				void insiders.sync().catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
-			}
-			// The US dividend calendar is a few dozen small requests: refresh it in the background, at most every few hours.
-			if (results.some((r) => r.exchange === "US")) {
-				void payouts
-					.sync()
-					.catch((err) => logger.warn("US dividend calendar sync failed", { error: errorMessage(err) }));
+				inBackground("insider purchases sync", () => insiders.sync());
+				// The US dividend calendar is a few dozen small requests, refreshed at most every few hours.
+				inBackground("US dividend calendar sync", () => payouts.sync());
 			}
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {
@@ -348,6 +355,10 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 
 			for (const warning of config.warnings) checks.push({ name: "Config", status: "warn", detail: warning });
 			return checks;
+		},
+
+		async idle() {
+			while (pending.size) await Promise.allSettled([...pending]);
 		},
 
 		close() {

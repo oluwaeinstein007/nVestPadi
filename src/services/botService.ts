@@ -12,7 +12,13 @@
 import { costsFor } from "../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
 import { describeEdge } from "../analysis/edge.js";
-import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
+import {
+	describeCapture,
+	hindsightWindows,
+	hindsightWindowsFor,
+	vsIdeal,
+	windowSessions,
+} from "../analysis/hindsight.js";
 import { signalIdeas, signalSummaries, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
 import { TONE_THRESHOLD } from "../analysis/sentiment.js";
@@ -452,7 +458,7 @@ export class BotService {
 		const t = await this.app.market.resolve(symbol);
 		const bars = await this.app.db.market.history(t.exchange, t.symbol, 730);
 		const costs = costsFor(t.exchange);
-		const windows = hindsightWindows(bars, costs);
+		const windows = hindsightWindows(bars, costs, hindsightWindowsFor(t.exchange));
 		if (!windows.length) return `${t.symbol}: needs about three months of price history first.`;
 		const cur = (await this.app.db.market.latestQuote(t.exchange, t.symbol))?.currency ?? "";
 		const lines = windows.map((w) => {
@@ -469,7 +475,7 @@ export class BotService {
 		if (paid !== undefined) {
 			// The longest window the history covers, so a short history is never passed off as a year.
 			const w = windows.at(-1) as (typeof windows)[number];
-			const sessions = HINDSIGHT_WINDOWS.find((x) => x.label === w.label)?.sessions ?? w.sessions;
+			const sessions = windowSessions(t.exchange, w.label) ?? w.sessions;
 			const v = vsIdeal(bars.slice(-sessions), paid, bars.at(-1)?.close ?? paid, costs);
 			if (v) {
 				const k = v.capture;

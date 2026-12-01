@@ -96,7 +96,12 @@ export function buildReport(security: Security, bars: PriceBar[], context: Signa
 	const recent = dailyReturns.slice(-21);
 	const volatilityPct =
 		recent.length >= 10
-			? round(Math.sqrt(recent.reduce((s, r) => s + r * r, 0) / recent.length) * Math.sqrt(252) * 100, 1)
+			? round(
+					Math.sqrt(recent.reduce((s, r) => s + r * r, 0) / recent.length) *
+						Math.sqrt(security.exchange === "CRYPTO" ? 365 : 252) *
+						100,
+					1,
+				)
 			: null;
 
 	const trend = classifyTrend(price, sma20, sma50);
