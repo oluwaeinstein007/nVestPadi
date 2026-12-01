@@ -401,7 +401,7 @@ export function outlookNotes(side: Side, r: FactorReadings, live: FactorEvidence
 		add(
 			"relative_strength",
 			f.relative_strength ? "supports" : "cautions",
-			`Up ${r.ret60}% over 60 sessions, ${word} the market's median ${r.medianRet60}%.`,
+			`${r.ret60 < 0 ? "Down" : "Up"} ${Math.abs(r.ret60)}% over 60 sessions, ${word} the market's median of ${r.medianRet60 > 0 ? "+" : ""}${r.medianRet60}%.`,
 		);
 	}
 	if (r.news && r.news.count > 0 && r.news.score !== null) {

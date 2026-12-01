@@ -1579,8 +1579,8 @@ async function loadHistory() {
 		c.total === 0
 			? `No ${esc(state.exchange)} stocks yet. Run <b>Sync</b> first.`
 			: c.thin === 0
-				? `All <b>${c.total}</b> ${esc(state.exchange)} stocks have enough history.`
-				: `<b>${c.ready}</b> of <b>${c.total}</b> ${esc(state.exchange)} stocks have enough history; <b>${c.thin}</b> don't (${c.due} not yet tried today).`;
+				? `All <b>${c.total}</b> ${esc(state.exchange)} ${state.exchange === "CRYPTO" ? "coins" : "stocks"} have enough history.`
+				: `<b>${c.ready}</b> of <b>${c.total}</b> ${state.exchange === "CRYPTO" ? "coins" : `${esc(state.exchange)} stocks`} have enough history; <b>${c.thin}</b> don't (${c.due} not yet tried today).`;
 	$("#history-bar").hidden = !running;
 	if (running) $("#history-bar i").style.width = `${job.total ? Math.round((job.attempted / job.total) * 100) : 0}%`;
 	$("#history-msg").textContent = running
