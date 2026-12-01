@@ -15,6 +15,7 @@ import {
 } from "../src/analysis/hindsight.js";
 import { signalIdeas } from "../src/analysis/ideas.js";
 import { createApp } from "../src/app.js";
+import { marketCommands } from "../src/cli/commands/market.js";
 import { parseConfig } from "../src/config.js";
 import { isoDate } from "../src/lib/util.js";
 import { SignalLedger } from "../src/services/signalLedger.js";
@@ -274,5 +275,66 @@ describe("browser copy of the one-pass helpers", () => {
 		const frames = browser.trace(Array.from({ length: 100 }, (_, i) => 100 + (i % 7)));
 		assert.equal(frames.at(-1).onePass, 99);
 		assert.equal(frames.at(-1).everyPair, 4950, "the 100-day example: 4,950 pairs against 99 checks");
+	});
+});
+
+describe("hindsight in the CLI and bot", () => {
+	const ctx = { platform: "telegram" as const, chatKey: "1", chatId: "1", isPrivate: false, user: null };
+
+	async function setup() {
+		const app = await createApp(parseConfig(await testEnv()), { mailer: new TestMailer() });
+		const today = isoDate(new Date());
+		const closes = [
+			...Array.from({ length: 50 }, (_, i) => 100 + i * 2),
+			...Array.from({ length: 50 }, (_, i) => 200 - i * 2.4),
+		];
+		const start = new Date(Date.parse(`${today}T00:00:00Z`) - (closes.length - 1) * 86_400_000)
+			.toISOString()
+			.slice(0, 10);
+		await app.db.market.upsertSecurities([security("GTCO", "Guaranty Trust")]);
+		await app.db.market.upsertPrices(makeBars("GTCO", closes, "NGX", start));
+		return app;
+	}
+	const run = (app: Awaited<ReturnType<typeof setup>>, args: string[], flags: Record<string, string> = {}) =>
+		marketCommands.hindsight?.run(app, args, flags, true) as Promise<Record<string, unknown>>;
+
+	it("prints one stock's windows and compares an entry to the best trade", async () => {
+		const app = await setup();
+		const r = (await run(app, ["GTCO"], { window: "3M", entry: "150" })) as {
+			symbol: string;
+			windows: { label: string }[];
+			vsIdeal: { entry: number; netPct: number; best: { returnPct: number } };
+		};
+		assert.equal(r.symbol, "GTCO");
+		assert.equal(r.windows[0]?.label, "3M");
+		assert.equal(r.vsIdeal.entry, 150);
+		assert.ok(r.vsIdeal.best.returnPct > 0);
+		await app.close();
+	});
+
+	it("ranks a market, and rejects a bad window or sort", async () => {
+		const app = await setup();
+		const scan = (await run(app, [], { window: "3M", sort: "drawdown" })) as { rows: { symbol: string }[] };
+		assert.equal(scan.rows[0]?.symbol, "GTCO");
+		await assert.rejects(run(app, [], { window: "9Y" }), /--window must be one of/);
+		await assert.rejects(run(app, [], { sort: "luck" }), /--sort must be one of/);
+		await assert.rejects(run(app, ["GTCO"], { entry: "150", window: "3M", exit: "-1" }), /Not enough price history/);
+		await app.close();
+	});
+
+	it("adds the capture figure to the bot's /record reply once a signal has finished", async () => {
+		const app = await createApp(parseConfig(await testEnv()), { mailer: new TestMailer() });
+		const closes = Array.from({ length: 150 }, (_, i) => 100 + i * 0.1);
+		for (let i = 0; i < 130; i++) closes.push(115 + (i % 2 ? 0.5 : -0.5));
+		closes.push(118);
+		await app.db.market.upsertSecurities([security("GTCO", "Guaranty Trust")]);
+		await app.db.market.upsertPrices(makeBars("GTCO", closes));
+		await app.ledger.update("NGX");
+		for (let i = 0; i < 25; i++) closes.push((closes.at(-1) as number) * 1.015);
+		await app.db.market.upsertPrices(makeBars("GTCO", closes));
+		await app.ledger.update("NGX");
+		const reply = await app.bots.handle("record", "", ctx);
+		assert.match(reply, /took \d+% of the best available move/);
+		await app.close();
 	});
 });

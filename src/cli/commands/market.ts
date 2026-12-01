@@ -1,5 +1,14 @@
+import { costsFor } from "../../analysis/costs.js";
 /** Market data commands: sync, history, quote, analyze, signals, size, dividends, filings, record, market, screen. */
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../../analysis/dividends.js";
+import {
+	HINDSIGHT_WINDOWS,
+	SCAN_SORTS,
+	type ScanSort,
+	hindsightScan,
+	hindsightWindows,
+	vsIdeal,
+} from "../../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
 import { parseExchange } from "../../markets/types.js";
@@ -407,6 +416,12 @@ export const marketCommands: Record<string, Command> = {
 					? `${t.wins}/${t.trades} made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}; ${t.grossWinRate}% before costs) vs ${t.baseRate ?? "—"}% random — ${t.verdict}`
 					: "none finished yet";
 				out(`  ${c.bold(side)}: ${t.signals} logged, ${t.open} open · ${result}`);
+				if (t.captureTrades)
+					out(
+						c.dim(
+							`         took ${t.capturePct}% of the best available move (${t.captureTrades} finished; best trade is known only in hindsight)`,
+						),
+					);
 			}
 			const cal = r.calibration;
 			if (cal.brier !== null) {
@@ -431,10 +446,105 @@ export const marketCommands: Record<string, Command> = {
 						{ header: "Entry", value: (s) => price(s.entryPrice), align: "right" },
 						{ header: "Last/exit", value: (s) => price(s.exitPrice ?? s.lastPrice), align: "right" },
 						{ header: "Net", value: (s) => pct(s.netReturnPct), align: "right" },
+						{ header: "Of best", value: (s) => (s.capture ? `${s.capture.capturePct}%` : "—"), align: "right" },
 						{ header: "Status", value: (s) => (s.status === "closed" ? (s.exitReason ?? "") : s.status) },
 					]),
 				);
 			}
+		},
+	},
+	hindsight: {
+		usage:
+			"hindsight [SYMBOL] [--exchange NGX|US|CRYPTO] [--window 3M|6M|1Y] [--sort best|drawdown|current-drawdown|hold|near-low] [--entry <price>] [--exit <price>] [--limit 20]",
+		summary:
+			"Best buy-then-sell and worst fall in hindsight: one stock (with --entry, compared to what you paid) or a whole market",
+		options: {
+			...exchangeFlag,
+			window: { type: "string" },
+			sort: { type: "string" },
+			entry: { type: "string" },
+			exit: { type: "string" },
+			limit: { type: "string" },
+		},
+		async run(app, args, flags, json) {
+			const label = (str(flags.window) ?? (args[0] ? "1Y" : "6M")).toUpperCase();
+			const win = HINDSIGHT_WINDOWS.find((w) => w.label === label);
+			if (!win) throw new UsageError(`--window must be one of ${HINDSIGHT_WINDOWS.map((w) => w.label).join(", ")}`);
+			const symbol = args[0];
+			if (!symbol) {
+				const exchange = parseExchange(str(flags.exchange)) ?? "NGX";
+				const sort = (str(flags.sort) ?? "best") as ScanSort;
+				if (!SCAN_SORTS.includes(sort)) throw new UsageError(`--sort must be one of ${SCAN_SORTS.join(", ")}`);
+				const scan = await hindsightScan(app.db, exchange, {
+					sessions: win.sessions,
+					sort,
+					limit: num(flags.limit, "limit") ?? 20,
+				});
+				if (json) return { ...scan, label };
+				out(heading(`${exchange} best trades & drawdowns`, `${label} to ${scan.date ?? "—"}, ranked by ${sort}`));
+				if (!scan.rows.length) {
+					out(`No ${exchange} history yet. Run ${c.bold(`nvest sync ${exchange.toLowerCase()} --backfill`)} first.`);
+					return;
+				}
+				out(
+					table(scan.rows, [
+						{ header: "Symbol", value: (r) => c.bold(r.symbol) },
+						{
+							header: "Best trade",
+							value: (r) => (r.bestTradePct === null ? "—" : pct(r.bestTradePct)),
+							align: "right",
+						},
+						{ header: "Buy → sell", value: (r) => (r.buyDate ? `${r.buyDate} → ${r.sellDate}` : "") },
+						{ header: "Held", value: (r) => pct(r.holdPct), align: "right" },
+						{ header: "Worst fall", value: (r) => (r.maxDrawdownPct ? `−${r.maxDrawdownPct}%` : "—"), align: "right" },
+						{
+							header: "Below high",
+							value: (r) => (r.currentDrawdownPct ? `−${r.currentDrawdownPct}%` : "at high"),
+							align: "right",
+						},
+						{ header: "Above low", value: (r) => (r.aboveLowPct ? `+${r.aboveLowPct}%` : "at low"), align: "right" },
+					]),
+				);
+				out(c.dim("\nHindsight describes the past; the best trade is a ceiling nobody could have known."));
+				return;
+			}
+			const target = await app.market.resolve(symbol, parseExchange(str(flags.exchange)));
+			const bars = await app.db.market.history(target.exchange, target.symbol, 730);
+			const costs = costsFor(target.exchange);
+			const windows = hindsightWindows(bars, costs);
+			const entry = num(flags.entry, "entry");
+			const sessions = win.sessions;
+			const compare =
+				entry === undefined
+					? null
+					: vsIdeal(bars.slice(-sessions), entry, num(flags.exit, "exit") ?? (bars.at(-1)?.close as number), costs);
+			if (entry !== undefined && !compare) throw new UsageError("Not enough price history to compare against.");
+			if (json) return { exchange: target.exchange, symbol: target.symbol, windows, vsIdeal: compare };
+			out(heading(`${target.exchange}:${target.symbol} hindsight`, `${bars.length} sessions of history`));
+			if (!windows.length) out(c.dim("  Needs about three months of history. Run `nvest history` to backfill."));
+			for (const w of windows) {
+				const b = w.best;
+				out(
+					`  ${c.bold(w.label.padEnd(3))} held ${pct(w.holdPct)} · best trade ${b ? `${pct(b.returnPct)} (${b.buyDate} → ${b.sellDate})` : "none"}${w.bestNetPct === null ? "" : `, ${pct(w.bestNetPct)} after costs`} · worst fall ${w.drawdown.maxPct ? `−${w.drawdown.maxPct}%${w.drawdown.recoveredDate ? ", recovered" : ", not recovered"}` : "none"}`,
+				);
+			}
+			if (compare) {
+				const k = compare.capture;
+				out(
+					`\n  Paid ${price(compare.entry)}, ${flags.exit ? "sold" : "now"} ${price(compare.exit)}: ${pct(compare.netPct)} after costs (${pct(compare.grossPct)} before).`,
+				);
+				out(
+					k
+						? (k.capturePct ?? 0) < 0
+							? `  The best ${label} trade made ${pct(k.bestPct)} after costs; this lost money instead.`
+							: `  The best ${label} trade made ${pct(k.bestPct)} after costs; this took ${k.capturePct}% of it.`
+						: `  No profitable trade was on offer over ${label} once costs are paid.`,
+				);
+				out(
+					`  Lowest close ${price(compare.low.price)} (${compare.low.date}), highest ${price(compare.high.price)} (${compare.high.date}); you paid less than the close on ${compare.cheaperThanPct}% of days.`,
+				);
+			}
+			out(c.dim("\nHindsight describes the past; the best trade is a ceiling nobody could have known."));
 		},
 	},
 	market: {
