@@ -8,7 +8,7 @@ No migration. The naira data is stored in the existing `market_events` table.
 - **`BROKER_LINKS`** (optional) adds "Trade on …" buttons to a stock's panel. An invalid entry stops startup with the reason.
 - **`nvest sync` now waits** for the insider and US dividend refreshes it starts, so a one-shot sync can take a few minutes longer the first time (they used to be cut off when the command exited, and never finished from the CLI).
 - **Crypto hindsight windows count calendar days** (91/182/365): a crypto "1Y" best trade, drawdown or vs-ideal figure now covers a full year, so numbers shown before may change.
-- **Price history starts after a missed split.** Where a one-session move of 5× or more either way is stored (a split the source didn't adjust for), charts, signals and hindsight use only the bars after it.
+- **Price history starts after a missed reverse split.** Where a stock's close jumps to 5× or more of the day before (a consolidation the source didn't adjust for), charts, signals and hindsight use only the bars after it. Falls and crypto are never trimmed. The live track record keeps reading prices as stored, and a signal logged before such a break is only scored on the bars before it.
 - `.env.example` no longer carries a filled-in `SEC_USER_AGENT`: set your own contact email.
 
 ## v3.10 → v3.11 (backfill from the dashboard)

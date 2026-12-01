@@ -137,6 +137,23 @@ describe("signal ledger", () => {
 		await db.close();
 	});
 
+	it("keeps an open signal's entry through a missed reverse split, and never scores it on the new basis", async () => {
+		const { db, ledger } = await setup(breakoutSeries([]));
+		await ledger.update("NGX");
+		await db.market.upsertPrices(makeBars("GTCO", breakoutSeries([0.999, 1.001])));
+		await ledger.update("NGX");
+		const [open] = await db.signals.list();
+		assert.equal(open?.status, "open");
+		// A 1-for-10 consolidation the source didn't adjust for: every close from then on is ten times higher.
+		await db.market.upsertPrices(makeBars("GTCO", breakoutSeries([0.999, 1.001, 10, 1.002, 0.999])));
+		await ledger.update("NGX");
+		const [after] = await db.signals.list();
+		assert.equal(after?.entryDate, open?.entryDate);
+		assert.equal(after?.entryPrice, open?.entryPrice);
+		assert.equal(after?.status, "open", "the old stop and target don't apply to the new prices");
+		await db.close();
+	});
+
 	it("waits for the session to finish before scoring today's bar", async () => {
 		// Crypto never closes, so its latest (today's) bar is always still forming.
 		const closes = breakoutSeries([]);

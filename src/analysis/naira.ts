@@ -69,7 +69,9 @@ export function valueAt<T extends { date: string }>(series: T[], date: string): 
 }
 
 /**
- * Prices' rise between two dates, compounding each day at its month's year-on-year rate. A month not published yet
+ * Prices' rise between two dates, compounding each day at its month's year-on-year rate. An approximation: CBN
+ * publishes year-on-year rates, not the index itself, and a year-on-year rate describes the twelve months before it,
+ * so this lags turning points by a few months. A month not published yet
  * uses the latest one. Null when no inflation data covers the start.
  */
 export function inflationBetween(series: InflationPoint[], from: string, to: string): number | null {

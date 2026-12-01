@@ -71,15 +71,22 @@ export class MacroService {
 	async sync(now = new Date(), options: { force?: boolean } = {}): Promise<MacroSyncResult> {
 		const result: MacroSyncResult = { skipped: false, fx: null, inflation: null, tbills: null, errors: [] };
 		if (this.running) return { ...result, skipped: true };
-		const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
-		if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
+		// Taken before the first await, and held until the run is recorded, so two calls can never both start.
 		this.running = true;
 		try {
+			const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
+			if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
 			const keepFrom = `${now.getUTCFullYear() - KEEP_FROM_YEARS}-01-01`;
-			const stored = await this.db.events.latestDates("NGX", "fx");
+			// A source answering with nothing (a changed format, an empty chart) has failed, like one that errors.
+			const rows = <T>(list: T[]) => {
+				if (!list.length) throw new Error("no rows returned");
+				return list;
+			};
+			const latestFx = (await this.db.events.latestDates("NGX", "fx")).get(FX_SYMBOL);
 			try {
-				// Two years the first time; after that the last month covers any gap between runs.
-				const fx = await this.sources.fx(stored.get(FX_SYMBOL) ? "1mo" : "2y");
+				// The last month covers a short gap between runs; after a long one (or the first time), two years.
+				const recent = latestFx !== undefined && Date.parse(`${latestFx}T00:00:00Z`) > now.getTime() - 14 * 86_400_000;
+				const fx = rows(await this.sources.fx(recent ? "1mo" : "2y"));
 				await this.db.events.upsert(
 					fx.map((p) => ({ exchange: "NGX", symbol: FX_SYMBOL, kind: "fx", date: p.date, value: p.value })),
 				);
@@ -88,7 +95,7 @@ export class MacroService {
 				result.errors.push(`USD/NGN: ${errorMessage(err)}`);
 			}
 			try {
-				const cpi = (await this.sources.inflation()).filter((p) => p.date >= keepFrom);
+				const cpi = rows(await this.sources.inflation()).filter((p) => p.date >= keepFrom);
 				await this.db.events.upsert(
 					cpi.map((p) => ({ exchange: "NGX", symbol: CPI, kind: "inflation", date: p.date, value: p.value })),
 				);
@@ -97,7 +104,7 @@ export class MacroService {
 				result.errors.push(`inflation: ${errorMessage(err)}`);
 			}
 			try {
-				const bills = (await this.sources.tbills()).filter((a) => a.date >= keepFrom);
+				const bills = rows(await this.sources.tbills()).filter((a) => a.date >= keepFrom);
 				await this.db.events.upsert(
 					bills.map((a) => ({
 						exchange: "NGX",
@@ -111,16 +118,16 @@ export class MacroService {
 			} catch (err) {
 				result.errors.push(`T-bills: ${errorMessage(err)}`);
 			}
+			const failedAll = result.fx === null && result.inflation === null && result.tbills === null;
+			await this.db.jobs.set(
+				RUN_KEY,
+				String(failedAll ? now.getTime() - (EVERY_HOURS * 3_600_000 - RETRY_AFTER_MS) : now.getTime()),
+			);
+			if (result.errors.length) logger.warn("naira data sync incomplete", { errors: result.errors });
+			return result;
 		} finally {
 			this.running = false;
 		}
-		const failedAll = result.fx === null && result.inflation === null && result.tbills === null;
-		await this.db.jobs.set(
-			RUN_KEY,
-			String(failedAll ? now.getTime() - (EVERY_HOURS * 3_600_000 - RETRY_AFTER_MS) : now.getTime()),
-		);
-		if (result.errors.length) logger.warn("naira data sync incomplete", { errors: result.errors });
-		return result;
 	}
 
 	/** Every stored series, oldest first. */

@@ -201,6 +201,27 @@ describe("naira data sync", () => {
 		await db.close();
 	});
 
+	it("counts an empty answer as a failure, re-reads two years after a long gap, and never runs twice at once", async () => {
+		const db = await memoryDb();
+		const ranges: string[] = [];
+		const macro = new MacroService(db, {
+			fx: async (range) => {
+				ranges.push(range);
+				return range === "2y" ? [{ date: "2026-01-02", value: 1450 }] : [];
+			},
+			inflation: async () => [],
+			tbills: async () => [],
+		});
+		const t0 = Date.parse("2026-12-01T12:00:00Z");
+		const [first, second] = await Promise.all([macro.sync(new Date(t0)), macro.sync(new Date(t0))]);
+		assert.equal(second.skipped, true, "the second call doesn't start a parallel run");
+		assert.deepEqual(first.errors, ["inflation: no rows returned", "T-bills: no rows returned"]);
+		// The stored rate is eleven months old: a month's data wouldn't reach back to it.
+		await macro.sync(new Date(t0 + 7 * 3_600_000));
+		assert.deepEqual(ranges, ["2y", "2y"]);
+		await db.close();
+	});
+
 	it("retries in half an hour when every source failed", async () => {
 		const db = await memoryDb();
 		const macro = new MacroService(db, sources(true));

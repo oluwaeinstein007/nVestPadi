@@ -124,29 +124,30 @@ export class InsiderService {
 			errors: [],
 		};
 		if (this.running) return { ...result, skipped: true };
-		const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
-		if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
-		// Stocks being synced: recent quotes (configured, watched or discovered), plus discoveries still in their window.
-		const quotes = await this.db.market.latestQuotes("US");
-		const newest = quotes.reduce((max, q) => (q.date > max ? q.date : max), "");
-		const active = newest ? day(new Date(`${newest}T00:00:00Z`), -ACTIVE_DAYS) : "";
-		const symbols = new Set(quotes.filter((q) => q.date >= active).map((q) => q.symbol));
-		for (const s of await discoveredSymbols(this.db, now)) symbols.add(s);
-		if (!symbols.size) return { ...result, skipped: true };
+		// Taken before the first await, and held until the run is recorded, so two calls can never both start.
 		this.running = true;
 		try {
+			const lastRun = Number((await this.db.jobs.get(RUN_KEY)) ?? 0);
+			if (!options.force && now.getTime() - lastRun < EVERY_HOURS * 3_600_000) return { ...result, skipped: true };
+			// Stocks being synced: recent quotes (configured, watched or discovered), plus discoveries still in their window.
+			const quotes = await this.db.market.latestQuotes("US");
+			const newest = quotes.reduce((max, q) => (q.date > max ? q.date : max), "");
+			const active = newest ? day(new Date(`${newest}T00:00:00Z`), -ACTIVE_DAYS) : "";
+			const symbols = new Set(quotes.filter((q) => q.date >= active).map((q) => q.symbol));
+			for (const s of await discoveredSymbols(this.db, now)) symbols.add(s);
+			if (!symbols.size) return { ...result, skipped: true };
 			await this.fetchAndStore(result, symbols, now);
+			// Recorded after the work, so a run cut short is retried; one where every source failed is retried soon.
+			const failedAll = result.openInsider === null && result.sec === null;
+			await this.db.jobs.set(
+				RUN_KEY,
+				String(failedAll ? now.getTime() - (EVERY_HOURS * 3_600_000 - RETRY_AFTER_MS) : now.getTime()),
+			);
+			if (result.errors.length) logger.warn("insider purchases sync incomplete", { errors: result.errors });
+			return result;
 		} finally {
 			this.running = false;
 		}
-		// Recorded after the work, so a run cut short is retried; one where every source failed is retried soon.
-		const failedAll = result.openInsider === null && result.sec === null;
-		await this.db.jobs.set(
-			RUN_KEY,
-			String(failedAll ? now.getTime() - (EVERY_HOURS * 3_600_000 - RETRY_AFTER_MS) : now.getTime()),
-		);
-		if (result.errors.length) logger.warn("insider purchases sync incomplete", { errors: result.errors });
-		return result;
 	}
 
 	private async fetchAndStore(result: InsiderSyncResult, symbols: Set<string>, now: Date): Promise<void> {

@@ -91,8 +91,9 @@ async function main() {
 	try {
 		const result = await cmd.run(app, positionals, values as Flags, Boolean(values.json));
 		if (values.json && result !== undefined) out(JSON.stringify(result, null, 2));
-		await app.idle();
 	} finally {
+		// Even when the command failed, let work it started finish before the database closes.
+		await app.idle();
 		await app.close();
 	}
 }

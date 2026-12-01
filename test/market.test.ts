@@ -10,7 +10,7 @@ import { KnowledgeBase } from "../src/services/knowledgeBase.js";
 import { createMailer } from "../src/services/mailer.js";
 import { MarketService } from "../src/services/marketService.js";
 import { Notifier } from "../src/services/notifier.js";
-import { sinceLastBreak } from "../src/storage/repositories/market.js";
+import { lastBreak, sinceLastBreak } from "../src/storage/repositories/market.js";
 import { dropTestDatabases, makeBars, marketOptions, memoryDb, security, seed, user } from "./helpers.js";
 
 after(dropTestDatabases);
@@ -231,13 +231,14 @@ describe("price breaks", () => {
 		await db.close();
 	});
 
-	it("keeps ordinary history, including a big but plausible day", () => {
-		const bars = makeBars("X", [10, 12, 30, 28, 9, 8]);
-		assert.equal(sinceLastBreak(bars).length, 6, "×2.5 and ÷3.1 are moves, not breaks");
-		assert.deepEqual(
-			sinceLastBreak(makeBars("X", [50, 48, 9, 9.5])).map((b) => b.close),
-			[9, 9.5],
-			"a fall to under a fifth starts a new basis too",
+	it("keeps ordinary history, crashes, and crypto's genuine jumps", () => {
+		assert.equal(
+			sinceLastBreak(makeBars("X", [10, 12, 30, 28, 9, 8])).length,
+			6,
+			"×2.5 and ÷3.1 are moves, not breaks",
 		);
+		assert.equal(sinceLastBreak(makeBars("X", [50, 48, 4, 3.5])).length, 4, "a crash keeps its loss");
+		assert.equal(sinceLastBreak(makeBars("PEPE", [0.1, 0.11, 0.9, 1], "CRYPTO")).length, 4, "coins can multiply");
+		assert.equal(lastBreak(makeBars("X", [0.4, 0.41, 14, 13], "US")), 2);
 	});
 });

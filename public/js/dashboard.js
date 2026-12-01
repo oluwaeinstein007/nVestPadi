@@ -1532,13 +1532,10 @@ function loadCommunityCard() {
 
 /** Every panel loads independently and at once; a slow or failing one never holds up the rest. */
 /** The dollar rate, inflation and T-bill rates: what any naira saving has to beat. Same on every market tab. */
-let nairaLoaded = false;
 async function loadNaira() {
-	if (nairaLoaded) return;
 	const m = await api("/api/macro/ng");
 	const card = $("#naira-card");
 	if (!m.fx && !m.inflation && !m.tbills.length) return;
-	nairaLoaded = true;
 	card.hidden = false;
 	$("#jump-naira").hidden = false;
 	const bill = m.tbills.find((t) => t.tenor === 364) ?? m.tbills.at(-1);

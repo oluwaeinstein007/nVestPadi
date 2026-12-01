@@ -195,7 +195,11 @@ export class MarketRepository {
 	}
 
 	/** Daily bars ordered oldest → newest; `limit` keeps the most recent N. */
-	async history(exchange: Exchange, symbol: string, limit = 400): Promise<PriceBar[]> {
+	/**
+	 * Daily bars, oldest first. By default they start after the latest price break (see `sinceLastBreak`); `raw` returns
+	 * them as stored, for the live track record, which must keep a logged signal's entry as it was.
+	 */
+	async history(exchange: Exchange, symbol: string, limit = 400, options: { raw?: boolean } = {}): Promise<PriceBar[]> {
 		const rows = await this.db.all(
 			`SELECT * FROM (
 				SELECT * FROM daily_prices WHERE exchange = ? AND symbol = ?
@@ -203,25 +207,41 @@ export class MarketRepository {
 			 ) AS recent ORDER BY date ASC`,
 			[exchange, symbol.toUpperCase(), limit],
 		);
-		return sinceLastBreak(rows.map(toBar));
+		const bars = rows.map(toBar);
+		return options.raw ? bars : sinceLastBreak(bars);
 	}
 }
 
-/** A one-session move this large (either way) is taken as a split or a data break, not trading. */
+/** A stock closing at this multiple of the day before is taken as a missed reverse split, not trading. */
 const BREAK_RATIO = 5;
 
 /**
- * The bars after the latest price break. Sources sometimes miss a split (Yahoo has no record of some reverse
- * splits), and a 1-for-35 consolidation would otherwise read as a 3,400% gain: a fake breakout signal, best trade
- * and backtest. Bars before the break are on a different price basis, so they are left out rather than guessed at.
+ * Index of the latest price break, or -1. Sources sometimes miss a reverse split (Yahoo has no record of CCG's
+ * 1-for-35 in July 2026), and the consolidation would otherwise read as a 3,400% gain: a fake breakout signal, best
+ * trade and backtest. Only jumps up in stocks count. Falls are left alone, because a genuine crash must keep its loss
+ * (missed forward splits are rare; sources adjust those), and crypto can genuinely multiply in a day.
  */
+export function lastBreak(bars: PriceBar[]): number {
+	for (let i = bars.length - 1; i > 0; i--) if (isBreak(bars, i)) return i;
+	return -1;
+}
+
+/** Index of the first price break on a date after `date`, or -1. */
+export function firstBreakAfter(bars: PriceBar[], date: string): number {
+	for (let i = 1; i < bars.length; i++) if ((bars[i] as PriceBar).date > date && isBreak(bars, i)) return i;
+	return -1;
+}
+
+function isBreak(bars: PriceBar[], i: number): boolean {
+	const bar = bars[i] as PriceBar;
+	const prev = (bars[i - 1] as PriceBar).close;
+	return bar.exchange !== "CRYPTO" && prev > 0 && bar.close / prev >= BREAK_RATIO;
+}
+
+/** The bars from the latest price break on: earlier ones are on a different price basis, so they're left out. */
 export function sinceLastBreak(bars: PriceBar[]): PriceBar[] {
-	for (let i = bars.length - 1; i > 0; i--) {
-		const prev = (bars[i - 1] as PriceBar).close;
-		const ratio = (bars[i] as PriceBar).close / prev;
-		if (prev > 0 && (ratio >= BREAK_RATIO || ratio <= 1 / BREAK_RATIO)) return bars.slice(i);
-	}
-	return bars;
+	const i = lastBreak(bars);
+	return i < 0 ? bars : bars.slice(i);
 }
 
 // -- Batching ------------------------------------------------------------------------------------------------------
