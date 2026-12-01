@@ -13,7 +13,7 @@ import { costsFor } from "../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
 import { describeEdge } from "../analysis/edge.js";
 import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
-import { signalIdeas, signalSummary } from "../analysis/ideas.js";
+import { signalIdeas, signalSummaries, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
 import { TONE_THRESHOLD } from "../analysis/sentiment.js";
 import type { App } from "../app.js";
@@ -299,9 +299,10 @@ export class BotService {
 		const side = words.includes("sell") ? "SELL" : "BUY";
 		const exchange =
 			parseExchange(words.find((w) => w !== "sell" && w !== "buy")) ?? ctx.user?.defaultExchange ?? "NGX";
-		const [ideas, market] = await Promise.all([
+		const [ideas, market, all] = await Promise.all([
 			signalIdeas(this.app.db, exchange, { side, limit: 30 }),
 			signalSummary(this.app.db, exchange),
+			signalSummaries(this.app.db, exchange),
 		]);
 		const m = market[side];
 		const verdict =
@@ -311,7 +312,9 @@ export class BotService {
 					? "worse than chance"
 					: "not clearly better than chance";
 		const record = [
-			describeEdge(m.edge),
+			...all.map((r) =>
+				all.length > 1 ? `${r[side].rule.name}: ${describeEdge(r[side].edge)}` : describeEdge(r[side].edge),
+			),
 			m.trades
 				? `Over the history held here, past ${side} signals made money after costs ${m.winRate}% of ${m.trades} times vs ${m.baseRate}% for a random ${side === "BUY" ? "entry" : "exit"}: ${verdict}.`
 				: "",
@@ -473,13 +476,17 @@ export class BotService {
 	/** "/record", "/record us": how logged signals have actually played out since launch. */
 	private async record(exchange: Exchange): Promise<string> {
 		const r = await this.app.ledger.report({ exchange, recent: 5 });
-		const mine = r.exchanges.find((e) => e.exchange === exchange);
-		const lines = (["BUY", "SELL"] as const).map((side) => {
-			const t = mine?.[side];
+		const records = r.exchanges.filter((e) => e.exchange === exchange);
+		const lines = records.length ? [] : ["No signals logged yet."];
+		for (const mine of records) {
+			if (records.length > 1) lines.push(`**${mine.rule.name}**`);
+			lines.push(...(["BUY", "SELL"] as const).map((side) => sideLine(side, mine[side])));
+		}
+		function sideLine(side: "BUY" | "SELL", t: (typeof records)[number]["BUY"]): string {
 			if (!t?.signals) return `${side}: no signals logged yet.`;
 			if (!t.trades) return `${side}: ${t.signals} logged, none finished yet.`;
 			return `${side}: ${t.wins} of ${t.trades} finished signals made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}) vs ${t.baseRate ?? "—"}% for a random entry · ${t.open} open${t.captureTrades && t.capturePct !== null ? ` · ${describeCapture(t.capturePct)}` : ""}`;
-		});
+		}
 		const recent = r.recent
 			.filter((s) => s.status === "closed")
 			.map(

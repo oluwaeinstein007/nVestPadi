@@ -85,6 +85,8 @@ export interface Config {
 	/** While a market is open, re-sync it this often (minutes); 0 = only the regular sync. */
 	liveSyncMinutes: number;
 	coingeckoApiKey: string | null;
+	/** SEC EDGAR User-Agent (with a contact email); null = insider data from OpenInsider only. */
+	secUserAgent: string | null;
 	/** Trading costs (buy/sell % per market) that success rates are measured after. */
 	costs: CostTable;
 	/** Non-fatal problems, e.g. variables from older versions that are now ignored. */
@@ -197,6 +199,11 @@ const EnvSchema = z
 		NEWS_SOURCES: z.string().optional(),
 		LIVE_SYNC_MINUTES: z.coerce.number().int().min(0).max(240).default(5),
 		COINGECKO_API_KEY: z.string().optional(),
+		/** Who is asking, for SEC EDGAR (insider filings): "App Name contact@example.com". The SEC requires an email. */
+		SEC_USER_AGENT: z
+			.string()
+			.regex(/\S+@\S+\.\S+/, 'must include a contact email, e.g. "nVestPadi you@example.com"')
+			.optional(),
 		/** Buy/sell trading costs in %, e.g. "NGX=1.48/1.8,US=0.25/0.25" (see analysis/costs.ts). */
 		TRADING_COSTS: z.string().optional(),
 	})
@@ -380,6 +387,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 			: null,
 		liveSyncMinutes: env.LIVE_SYNC_MINUTES,
 		coingeckoApiKey: env.COINGECKO_API_KEY ?? null,
+		secUserAgent: env.SEC_USER_AGENT ?? null,
 		costs: parseCosts(env.TRADING_COSTS),
 		warnings,
 	};

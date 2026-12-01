@@ -2,7 +2,13 @@
  * fetch wrapper with timeouts, retries (network errors, 429, 5xx) and
  * exponential backoff that honours `Retry-After`.
  */
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { logger } from "./logger.js";
+
+// Node tries a host's IPv6 and IPv4 addresses in turn, giving each attempt 250 ms by default. From Nigeria a
+// connection to a US server can take longer than that, so when a host's IPv6 address is unreachable every attempt
+// "times out" (seen with openinsider.com and afx.kwayisi.org). Give each attempt long enough to connect.
+setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 export class HttpError extends Error {
 	constructor(

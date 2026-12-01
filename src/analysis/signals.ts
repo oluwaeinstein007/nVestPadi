@@ -90,6 +90,8 @@ export interface TrackRecord {
 }
 
 export interface SignalCall {
+	/** Id of the rule that fired (`rules.ts`); null when replaying an ad-hoc strategy. */
+	rule: string | null;
 	side: Side;
 	strength: "strong" | "moderate";
 	date: string;
@@ -323,6 +325,7 @@ export function analyzeSignals(bars: PriceBar[], options: SignalOptions = {}): S
 		const entry = closes.at(-1) as number;
 		const lv = levels(side, entry, bars.length - 1);
 		call = {
+			rule: options.rule?.id ?? null,
 			side,
 			strength: latest.strength as "strong" | "moderate",
 			date: latest.date ?? (bars[latest.index] as PriceBar).date,

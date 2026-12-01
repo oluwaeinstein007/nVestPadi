@@ -12,7 +12,7 @@ import {
 	vsIdeal,
 	windowCovered,
 } from "../../analysis/hindsight.js";
-import { factorReport, signalIdeas, signalSummary } from "../../analysis/ideas.js";
+import { factorReport, signalIdeas, signalSummaries, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
 import { TONE_THRESHOLD } from "../../analysis/sentiment.js";
 import { parseExchange } from "../../markets/types.js";
@@ -217,7 +217,10 @@ export const marketCommands: Record<string, Command> = {
 			const m = market[side];
 			out(heading(`${exchange} ${side} signals`, `${ideas.length} fresh`));
 			const edgeColor = { proven: c.green, fading: c.yellow, promising: c.yellow, suspended: c.red, unproven: c.red };
-			out(`  ${edgeColor[m.edge.status](describeEdge(m.edge))}`);
+			for (const r of await signalSummaries(app.db, exchange)) {
+				const name = r[side].rule.name;
+				out(`  ${edgeColor[r[side].edge.status](`${name} — ${describeEdge(r[side].edge)}`)}`);
+			}
 			if (m.trades) {
 				const verdict = {
 					better: c.green("better than chance"),
@@ -488,24 +491,27 @@ export const marketCommands: Record<string, Command> = {
 			const r = await app.ledger.report({ exchange, recent: num(flags.recent, "recent") ?? 15 });
 			if (json) return r;
 			out(heading(`${exchange} live track record`, r.since ? `since ${r.since.slice(0, 10)}` : "nothing logged yet"));
-			const mine = r.exchanges.find((e) => e.exchange === exchange);
-			for (const side of ["BUY", "SELL"] as const) {
-				const t = mine?.[side];
-				if (!t?.signals) {
-					out(`  ${side}: no signals logged yet`);
-					continue;
+			const records = r.exchanges.filter((e) => e.exchange === exchange);
+			if (!records.length) out("  No signals logged yet.");
+			for (const mine of records)
+				for (const side of ["BUY", "SELL"] as const) {
+					if (side === "BUY" && records.length > 1) out(c.bold(`  ${mine.rule.name}`));
+					const t = mine[side];
+					if (!t?.signals) {
+						out(`  ${side}: no signals logged yet`);
+						continue;
+					}
+					const result = t.trades
+						? `${t.wins}/${t.trades} made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}; ${t.grossWinRate}% before costs) vs ${t.baseRate ?? "—"}% random — ${t.verdict}`
+						: "none finished yet";
+					out(`  ${c.bold(side)}: ${t.signals} logged, ${t.open} open · ${result}`);
+					if (t.captureTrades && t.capturePct !== null)
+						out(
+							c.dim(
+								`         ${describeCapture(t.capturePct)} (${t.captureTrades} finished; best trade is known only in hindsight)`,
+							),
+						);
 				}
-				const result = t.trades
-					? `${t.wins}/${t.trades} made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}; ${t.grossWinRate}% before costs) vs ${t.baseRate ?? "—"}% random — ${t.verdict}`
-					: "none finished yet";
-				out(`  ${c.bold(side)}: ${t.signals} logged, ${t.open} open · ${result}`);
-				if (t.captureTrades && t.capturePct !== null)
-					out(
-						c.dim(
-							`         ${describeCapture(t.capturePct)} (${t.captureTrades} finished; best trade is known only in hindsight)`,
-						),
-					);
-			}
 			const cal = r.calibration;
 			if (cal.brier !== null) {
 				out(

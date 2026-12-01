@@ -161,10 +161,14 @@ describe("HTTP API (cloud mode)", () => {
 		assert.equal(snapshot.count, 2);
 		const record = await call("/api/public/track-record?exchange=NGX", { origin: null });
 		assert.equal(record.status, 200);
-		const body = await json<{ rules: Record<string, { id: string }>; costs: { NGX: { roundTripPct: number } } }>(
+		const body = await json<{ rules: Record<string, { id: string }[]>; costs: { NGX: { roundTripPct: number } } }>(
 			record,
 		);
-		assert.equal(body.rules.NGX?.id, "breakout-50/200");
+		assert.equal(body.rules.NGX?.[0]?.id, "breakout-50/200");
+		assert.deepEqual(
+			body.rules.US?.map((r) => r.id),
+			["insider-ceo-cfo-250k", "breakout-50/200"],
+		);
 		assert.ok(body.costs.NGX.roundTripPct > 3);
 		assert.equal((await call("/track-record")).status, 200);
 	});

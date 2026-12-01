@@ -19,6 +19,7 @@ import { CommunityService } from "./services/communityService.js";
 import { DigestService } from "./services/digestService.js";
 import { DisclosureService } from "./services/disclosureService.js";
 import { FundingService } from "./services/fundingService.js";
+import { InsiderService } from "./services/insiderService.js";
 import { InsightService } from "./services/insightService.js";
 import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
@@ -62,6 +63,7 @@ export interface App {
 	/** Market news from publisher feeds, with a rough tone per story. */
 	news: NewsService;
 	funding: FundingService;
+	insiders: InsiderService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -124,6 +126,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		config.newsSources ? NEWS_FEEDS.filter((f) => config.newsSources?.includes(f.id)) : NEWS_FEEDS,
 	);
 	const funding = new FundingService(db);
+	const insiders = new InsiderService(db, config.secUserAgent);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -151,6 +154,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		community,
 		news,
 		funding,
+		insiders,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -170,6 +174,12 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 			// yesterday is stored). A failure only leaves crypto signals without fresh data.
 			if (results.some((r) => r.exchange === "CRYPTO")) {
 				await funding.sync().catch((err) => logger.warn("crypto funding sync failed", { error: errorMessage(err) }));
+			}
+			// The US insider rule reads insider purchases: refreshed at most every few hours.
+			if (results.some((r) => r.exchange === "US")) {
+				await insiders
+					.sync()
+					.catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
 			}
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {
