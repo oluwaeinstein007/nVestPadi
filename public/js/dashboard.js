@@ -1443,6 +1443,43 @@ async function refreshAccount() {
 	}
 }
 
+/**
+ * Keeps the sticky jump bar clear of the top bar, and highlights the chip for the section being read. Sections in
+ * the side column count too, but only matter when the layout stacks (their chips are hidden beside them).
+ */
+function setupJumpBar() {
+	const topbar = $(".topbar");
+	const bar = $(".jump");
+	if (!topbar || !bar) return;
+	const sync = () => document.documentElement.style.setProperty("--topbar-h", `${topbar.offsetHeight}px`);
+	sync();
+	if ("ResizeObserver" in window) new ResizeObserver(sync).observe(topbar);
+	const chips = new Map($$("a[href^='#']", bar).map((a) => [a.getAttribute("href").slice(1), a]));
+	const seen = new Set();
+	const mark = () => {
+		// The topmost section that is in view.
+		const first = [...chips.keys()].find((id) => seen.has(id));
+		for (const [id, a] of chips) {
+			if (id === first) {
+				a.setAttribute("aria-current", "true");
+				a.scrollIntoView({ inline: "nearest", block: "nearest" });
+			} else a.removeAttribute("aria-current");
+		}
+	};
+	if (!("IntersectionObserver" in window)) return;
+	const io = new IntersectionObserver(
+		(entries) => {
+			for (const e of entries) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id);
+			mark();
+		},
+		{ rootMargin: "-120px 0px -55% 0px" },
+	);
+	for (const id of chips.keys()) {
+		const el = document.getElementById(id);
+		if (el) io.observe(el);
+	}
+}
+
 function loadCommunityCard() {
 	mountCommunity($("#community"), { exchange: state.exchange, account: state.account });
 	return loadTrending($("#trending"), state.exchange);
@@ -1730,6 +1767,7 @@ async function init() {
 	setupUserMenu(state.account, { mode: state.status.mode });
 	showVerifyBanner(state.account);
 	renderStatus();
+	setupJumpBar();
 	renderAskQuota();
 	renderSuggestions();
 	selectTab("[data-exchange]", (b) => b.dataset.exchange === state.exchange);
