@@ -346,6 +346,25 @@ describe("hindsight in the CLI and bot", () => {
 		await app.close();
 	});
 
+	it("answers /hindsight for a stock, with and without a price paid, and never labels a short history a year", async () => {
+		const app = await setup();
+		const plain = await app.bots.handle("hindsight", "GTCO", ctx);
+		assert.match(plain, /GTCO in hindsight/);
+		assert.match(plain, /3M: held .*best trade \+/);
+		assert.doesNotMatch(plain, /1Y:/, "100 stored sessions do not cover a year");
+		assert.match(plain, /ceiling, not a strategy/);
+
+		const paid = await app.bots.handle("hindsight", "GTCO 150", ctx);
+		assert.match(paid, /You paid ₦150\.00/);
+		assert.match(paid, /The best 6M trade made/);
+		assert.match(paid, /You paid less than the close on \d+% of the days/);
+
+		for (const bad of ["", "GTCO -5", "GTCO abc"])
+			assert.match(await app.bots.handle("hindsight", bad, ctx), /^Usage: \/hindsight SYMBOL/);
+		assert.match(await app.bots.handle("help", "", ctx), /\/hindsight/);
+		await app.close();
+	});
+
 	it("adds the capture figure to the bot's /record reply once a signal has finished", async () => {
 		const app = await createApp(parseConfig(await testEnv()), { mailer: new TestMailer() });
 		const closes = Array.from({ length: 150 }, (_, i) => 100 + i * 0.1);

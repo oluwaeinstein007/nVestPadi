@@ -1,4 +1,3 @@
-import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
 /**
  * Chat bot commands, shared by Telegram and Discord.
  *
@@ -10,7 +9,9 @@ import { type DividendEvent, dividendCalendar, dividendSummary } from "../analys
  *
  * Replies use light markup (**bold**, `code`) that each adapter converts.
  */
-import { describeCapture } from "../analysis/hindsight.js";
+import { costsFor } from "../analysis/costs.js";
+import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
+import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
 import type { App } from "../app.js";
@@ -67,6 +68,11 @@ export const BOT_COMMANDS: BotCommand[] = [
 		name: "dividends",
 		description: "NGX dividend calendar, or a stock's dividends and yield",
 		arg: { name: "symbol", description: "optional, e.g. ZENITHBANK", required: false },
+	},
+	{
+		name: "hindsight",
+		description: "Best trade and worst fall in hindsight, and what a price you paid captured",
+		arg: { name: "args", description: "symbol [price paid], e.g. GTCO 52.5", required: true },
 	},
 	{
 		name: "size",
@@ -151,6 +157,8 @@ export class BotService {
 				return this.signals(arg, ctx);
 			case "dividends":
 				return this.dividends(arg.trim().toUpperCase());
+			case "hindsight":
+				return this.hindsight(arg);
 			case "size":
 				return this.size(arg);
 			case "record":
@@ -345,6 +353,52 @@ export class BotService {
 			"",
 			"Buy by = 2 trading days before qualification (T+2), holidays not counted: confirm with your broker. /dividends SYMBOL for one stock.",
 		].join("\n");
+	}
+
+	/** "/hindsight GTCO", "/hindsight GTCO 52.5": best trade and worst fall, and how a price paid compares. */
+	private async hindsight(arg: string): Promise<string> {
+		const [symbol, paidText] = arg.split(/\s+/).filter(Boolean);
+		const paid = paidText === undefined ? undefined : Number(paidText.replace(/[,_₦$]/g, ""));
+		if (!symbol || (paid !== undefined && !(paid > 0))) {
+			return "Usage: /hindsight SYMBOL [PRICE PAID], e.g. /hindsight GTCO 52.5 (compares what you paid with the best trade of the last year).";
+		}
+		const t = await this.app.market.resolve(symbol);
+		const bars = await this.app.db.market.history(t.exchange, t.symbol, 730);
+		const costs = costsFor(t.exchange);
+		const windows = hindsightWindows(bars, costs);
+		if (!windows.length) return `${t.symbol}: needs about three months of price history first.`;
+		const cur = (await this.app.db.market.latestQuote(t.exchange, t.symbol))?.currency ?? "";
+		const lines = windows.map((w) => {
+			const b = w.best;
+			const trade = b
+				? `best trade ${pct(b.returnPct)} (${money(b.buyPrice, cur)} ${b.buyDate} → ${money(b.sellPrice, cur)} ${b.sellDate})`
+				: "no gain was possible";
+			const fall = w.drawdown.maxPct
+				? `worst fall −${w.drawdown.maxPct}%${w.drawdown.recoveredDate ? "" : ", not recovered"}`
+				: "no fall";
+			return `${w.label}: held ${pct(w.holdPct)} · ${trade} · ${fall}`;
+		});
+		const out = [`**${t.symbol} in hindsight**`, ...lines];
+		if (paid !== undefined) {
+			// The longest window the history covers, so a short history is never passed off as a year.
+			const w = windows.at(-1) as (typeof windows)[number];
+			const sessions = HINDSIGHT_WINDOWS.find((x) => x.label === w.label)?.sessions ?? w.sessions;
+			const v = vsIdeal(bars.slice(-sessions), paid, bars.at(-1)?.close ?? paid, costs);
+			if (v) {
+				const k = v.capture;
+				out.push(
+					`You paid ${money(paid, cur)}; now ${money(v.exit, cur)}: ${pct(v.netPct)} after costs.`,
+					k
+						? (k.capturePct ?? 0) < 0
+							? `The best ${w.label} trade made ${pct(k.bestPct)} after costs; this lost money instead.`
+							: `The best ${w.label} trade made ${pct(k.bestPct)} after costs; this took ${k.capturePct}% of it.`
+						: `No profitable trade was on offer over ${w.label} once costs are paid.`,
+					`You paid less than the close on ${v.cheaperThanPct}% of the days.`,
+				);
+			}
+		}
+		out.push("The best trade is only known afterwards: a ceiling, not a strategy. Not investment advice.");
+		return out.join("\n");
 	}
 
 	/** "/size GTCO 1000000 1": units to buy so a stop-out costs 1% of ₦1m, using the current BUY signal's stop. */
