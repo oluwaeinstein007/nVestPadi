@@ -4,7 +4,7 @@ import { signalIdeas, signalSummaries } from "../src/analysis/ideas.js";
 import { INSIDER_RULE, insiderStrategy, rulesFor } from "../src/analysis/rules.js";
 import { loadContext } from "../src/analysis/signalContext.js";
 import { type InsiderPurchase, parseForm4, parseOpenInsider } from "../src/markets/insiders.js";
-import { InsiderService, type InsiderSources, role } from "../src/services/insiderService.js";
+import { InsiderService, type InsiderSources, discoveredSymbols, role } from "../src/services/insiderService.js";
 import { makeBars, memoryDb, security } from "./helpers.js";
 
 const FORM4 = `<?xml version="1.0"?>
@@ -66,6 +66,7 @@ describe("insider filings", () => {
 			insider: "Doe Jane A",
 			title: "Chief Executive Officer",
 			value: 10000 * 20.5 + 5000 * 21,
+			price: 20.67,
 		});
 		assert.equal(parseForm4(FORM4.replaceAll("<transactionCode>P<", "<transactionCode>A<"), "2026-11-04"), null);
 	});
@@ -80,6 +81,7 @@ describe("insider filings", () => {
 			insider: "Doe Jane A",
 			title: "CEO",
 			value: 310000,
+			price: 20.67,
 		});
 		assert.deepEqual(parseOpenInsider("<html>no table</html>"), []);
 	});
@@ -142,6 +144,7 @@ describe("insider sync", () => {
 		insider: "Doe Jane A",
 		title: "CEO",
 		value: 310_000,
+		price: 20.67,
 		...p,
 	});
 
@@ -159,7 +162,8 @@ describe("insider sync", () => {
 		const sources: InsiderSources = {
 			openInsider: async (from, to) => {
 				calls.push(`oi ${from} ${to}`);
-				return [purchase({}), purchase({ symbol: "NOTTRACKED" })];
+				// A director's purchase in an untracked stock: neither stored nor a reason to start tracking it.
+				return [purchase({}), purchase({ symbol: "NOTTRACKED", title: "Dir" })];
 			},
 			secTickers: async () => new Map([["ACME", 1]]),
 			secFilings: async () => [{ accession: "0001-26-000001", filed: "2026-11-04", document: "form4.xml" }],
@@ -181,6 +185,53 @@ describe("insider sync", () => {
 
 		// Within six hours: nothing to do.
 		assert.equal((await service.sync(new Date("2026-12-01T14:00:00Z"))).skipped, true);
+		await db.close();
+	});
+
+	it("starts tracking a stock whose CEO or CFO just bought, with its history, and lets it go later", async () => {
+		const { db } = await setup();
+		const loaded: string[] = [];
+		const sources: InsiderSources = {
+			openInsider: async () => [
+				purchase({ symbol: "NEWCO", title: "Pres, CEO", value: 600_000, filed: "2026-11-25", traded: "2026-11-24" }),
+				// Not discovered: a director, a small buy, a penny stock, an old buy.
+				purchase({ symbol: "DIRCO", title: "Dir", value: 900_000, filed: "2026-11-25" }),
+				purchase({ symbol: "SMALLCO", title: "CFO", value: 100_000, filed: "2026-11-25" }),
+				purchase({ symbol: "PENNY", title: "CEO", value: 400_000, price: 1.2, filed: "2026-11-25" }),
+				purchase({ symbol: "OLDCO", title: "CEO", value: 400_000, filed: "2026-08-01" }),
+			],
+			secTickers: async () => new Map(),
+			secFilings: async () => [],
+			secForm4: async () => "",
+		};
+		const service = new InsiderService(db, null, sources, 0, async (symbol) => {
+			loaded.push(symbol);
+		});
+		const r = await service.sync(new Date("2026-12-01T12:00:00Z"));
+		assert.deepEqual(r.discovered, ["NEWCO"]);
+		assert.deepEqual(loaded, ["NEWCO"], "history fetched once, for the new stock only");
+		assert.deepEqual(await discoveredSymbols(db, new Date("2026-12-01T12:00:00Z")), ["NEWCO"]);
+		assert.equal((await db.events.series("US", "NEWCO", "insider_buy")).length, 1, "its purchases are stored");
+		assert.equal((await db.events.series("US", "DIRCO", "insider_buy")).length, 0);
+		// Sixty days after the purchase it drops out of the sync.
+		assert.deepEqual(await discoveredSymbols(db, new Date("2027-02-01T12:00:00Z")), []);
+		await db.close();
+	});
+
+	it("doesn't track a discovered stock whose history can't be fetched", async () => {
+		const { db } = await setup();
+		const sources: InsiderSources = {
+			openInsider: async () => [purchase({ symbol: "GHOST", filed: "2026-11-25" })],
+			secTickers: async () => new Map(),
+			secFilings: async () => [],
+			secForm4: async () => "",
+		};
+		const service = new InsiderService(db, null, sources, 0, async () => {
+			throw new Error("Unknown US symbol GHOST");
+		});
+		const r = await service.sync(new Date("2026-12-01T12:00:00Z"));
+		assert.deepEqual(r.discovered, []);
+		assert.deepEqual(await discoveredSymbols(db, new Date("2026-12-01T12:00:00Z")), []);
 		await db.close();
 	});
 

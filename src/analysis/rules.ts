@@ -224,13 +224,15 @@ export const FUNDING_RULE: SignalRule = {
 export const INSIDER_MIN_VALUE = 250_000;
 /** Average daily dollar volume (20 sessions) a stock needs, so a signal is tradeable without moving the price. */
 const INSIDER_MIN_DOLLAR_VOLUME = 1_000_000;
+/** Penny stocks were left out of the research (and are where insider "buys" are most often promotional). */
+export const INSIDER_MIN_PRICE = 5;
 
 /** CEO or CFO, in either SEC's long form or the short titles insider sites use. */
 export const isTopOfficer = (title: string) => /\b(CEO|CFO)\b|chief (executive|financial) officer/i.test(title);
 
 /**
  * BUY on the session a CEO's or CFO's open-market purchase of $250k+ was filed with the SEC (entered at the next
- * open, so only once it was public), in stocks trading at least $1M a day.
+ * open, so only once it was public), in stocks at $5 or more trading at least $1M a day.
  */
 export function insiderStrategy(bars: PriceBar[], context: SignalContext): TradingSignal[] {
 	const buys = (context.insiderBuys ?? []).filter((b) => isTopOfficer(b.title) && b.value >= INSIDER_MIN_VALUE);
@@ -246,7 +248,7 @@ export function insiderStrategy(bars: PriceBar[], context: SignalContext): Tradi
 				break;
 			}
 		}
-		if (i < 20) continue;
+		if (i < 20 || (bars[i] as PriceBar).close < INSIDER_MIN_PRICE) continue;
 		let dollars = 0;
 		for (let k = i - 20; k < i; k++) dollars += (bars[k] as PriceBar).close * ((bars[k] as PriceBar).volume ?? 0);
 		if (dollars / 20 < INSIDER_MIN_DOLLAR_VOLUME) continue;
