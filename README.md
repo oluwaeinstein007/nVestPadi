@@ -208,6 +208,7 @@ To run the tests against a real Postgres: `TEST_DATABASE_URL=postgres://postgres
 | `filings` | A company's latest NGX filings with PDF links and any AI summaries. `--limit 15` |
 | `size` | Units to buy so a stop-out loses `--risk` % (default 1) of `--capital`, after fees; `--stop`/`--entry`/`--target` override the signal's levels, `--max-position` caps one position (default 25%) |
 | `record` | Live track record: every logged signal, how it played out after costs, and whether the stated chances came true. `--exchange` `--recent 15` |
+| `hindsight [SYMBOL]` | Best buy-then-sell and worst fall: one stock over 3M/6M/1Y (`--entry` compares what you paid, `--exit` a sale price), or a ranked table of a market (`--exchange` `--window` `--sort best\|drawdown\|current-drawdown\|hold\|near-low` `--limit`) |
 | `screen` | Screener. `--sector` `--search` `--sort` `--min-price` `--max-price` `--rsi-below` `--rsi-above` `--limit` |
 | `watchlist [list\|add\|remove]` | A user's watchlist (`--user email`, default: the owner) |
 | `alerts [list\|add\|remove\|rearm\|check]` | e.g. `alerts add GTCO above 130 --note "breakout"` (`--user email`) |

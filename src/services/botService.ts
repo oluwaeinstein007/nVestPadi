@@ -376,7 +376,7 @@ export class BotService {
 			const t = mine?.[side];
 			if (!t?.signals) return `${side}: no signals logged yet.`;
 			if (!t.trades) return `${side}: ${t.signals} logged, none finished yet.`;
-			return `${side}: ${t.wins} of ${t.trades} finished signals made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}) vs ${t.baseRate ?? "—"}% for a random entry · ${t.open} open`;
+			return `${side}: ${t.wins} of ${t.trades} finished signals made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}) vs ${t.baseRate ?? "—"}% for a random entry · ${t.open} open${t.captureTrades ? ` · took ${t.capturePct}% of the best available move` : ""}`;
 		});
 		const recent = r.recent
 			.filter((s) => s.status === "closed")
