@@ -1974,3 +1974,221 @@ table.data .sym span {
 .block {
 	display: block;
 }
+
+/* ---------- News ---------- */
+.news-list {
+	list-style: none;
+	margin: 8px 0;
+	padding: 0;
+	display: grid;
+}
+.news-item {
+	display: grid;
+	grid-template-columns: 10px 1fr;
+	gap: 10px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--border);
+}
+.news-item a {
+	color: var(--text);
+	font-size: 14px;
+}
+.news-item a:hover {
+	color: var(--brand);
+}
+.news-syms {
+	display: inline-flex;
+	gap: 4px;
+	margin-left: 4px;
+}
+.news-syms .chip {
+	padding: 0 8px;
+	font-size: 11px;
+}
+.tone {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	margin-top: 6px;
+	background: var(--flat);
+}
+.tone.up {
+	background: var(--up);
+}
+.tone.down {
+	background: var(--down);
+}
+
+/* ---------- Community ---------- */
+.composer {
+	display: grid;
+	gap: 8px;
+	margin: 8px 0 12px;
+}
+.composer input,
+.composer textarea,
+.comment-form input {
+	width: 100%;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+}
+.composer textarea {
+	resize: vertical;
+	min-height: 56px;
+}
+.composer-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	justify-content: space-between;
+}
+.stance-pick {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.stance {
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.stance.up {
+	color: var(--up);
+}
+.stance.down {
+	color: var(--down);
+}
+.stance.flat {
+	color: var(--muted);
+}
+.stance-pick label {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 10px;
+	border: 1px solid var(--border);
+	border-radius: 99px;
+	background: var(--surface-2);
+	cursor: pointer;
+}
+.stance-pick label:has(input:checked) {
+	border-color: currentColor;
+	background: var(--surface);
+}
+.stance-pick input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+.stance-pick label:has(input:focus-visible) {
+	outline: 2px solid var(--brand);
+}
+.posts {
+	list-style: none;
+	margin: 8px 0;
+	padding: 0;
+}
+.post {
+	padding: 12px 0;
+	border-bottom: 1px solid var(--border);
+}
+.post-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.post-body {
+	margin: 6px 0;
+	overflow-wrap: anywhere;
+}
+.post-body a,
+.comments a {
+	color: var(--brand);
+}
+.cashtag {
+	color: var(--brand);
+}
+.post-actions {
+	display: flex;
+	gap: 14px;
+}
+.comments {
+	margin: 8px 0 0 12px;
+	padding-left: 12px;
+	border-left: 2px solid var(--border);
+}
+.comments ul {
+	list-style: none;
+	margin: 0 0 8px;
+	padding: 0;
+	display: grid;
+	gap: 8px;
+}
+.comments p {
+	margin: 2px 0;
+	overflow-wrap: anywhere;
+}
+.comment-form {
+	display: flex;
+	gap: 8px;
+}
+.mood {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	margin: 4px 0 8px;
+}
+.mood-bar {
+	flex: 0 0 120px;
+	height: 8px;
+	border-radius: 99px;
+	background: var(--down);
+	overflow: hidden;
+}
+.mood-bar i {
+	display: block;
+	height: 100%;
+	background: var(--up);
+}
+.queue {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	gap: 10px;
+}
+
+/* ---------- Signal context ---------- */
+.outlook {
+	margin: 10px 0;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface-2);
+}
+.outlook ul {
+	list-style: none;
+	margin: 6px 0;
+	padding: 0;
+	display: grid;
+	gap: 4px;
+	font-size: 13px;
+}
+.outlook li.supports > span:first-child {
+	color: var(--up);
+}
+.outlook li.cautions > span:first-child {
+	color: var(--warn);
+}
+.ctx-flag {
+	font-size: 11px;
+	color: var(--warn);
+	white-space: nowrap;
+}

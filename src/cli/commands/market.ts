@@ -12,8 +12,9 @@ import {
 	vsIdeal,
 	windowCovered,
 } from "../../analysis/hindsight.js";
-import { signalIdeas, signalSummary } from "../../analysis/ideas.js";
+import { factorReport, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
+import { TONE_THRESHOLD } from "../../analysis/sentiment.js";
 import { parseExchange } from "../../markets/types.js";
 import { YAHOO_RANGES, type YahooRange } from "../../markets/yahoo.js";
 import { Scheduler } from "../../scheduler.js";
@@ -399,6 +400,83 @@ export const marketCommands: Record<string, Command> = {
 				out(`              ${c.dim(d.url)}`);
 			}
 			if (!list.length) out(c.dim("  None on record. Run `nvest dividends --sync` to fetch NGX filings."));
+		},
+	},
+	news: {
+		usage: "news [SYMBOL] [--exchange NGX|US|CRYPTO] [--limit 15] [--sync]",
+		summary: "Latest headlines for a stock or market, with a rough tone read from the wording",
+		options: { ...exchangeFlag, limit: { type: "string" }, sync: { type: "boolean" } },
+		async run(app, args, flags, json) {
+			if (flags.sync) {
+				const r = await app.news.sync();
+				if (!json)
+					out(
+						c.dim(
+							`  ${r.feeds.ok} feeds read${r.feeds.failed ? `, ${r.feeds.failed} failed` : ""} · ${r.stories} new stories (${r.linked} about a listed stock) · ${r.tickers} tickers from Yahoo`,
+						),
+					);
+			}
+			const limit = num(flags.limit, "limit") ?? 15;
+			const symbol = args[0]?.toUpperCase();
+			const exchange = parseExchange(str(flags.exchange));
+			let title: string;
+			let items: Awaited<ReturnType<typeof app.news.forSecurity>>;
+			if (symbol) {
+				const t = await app.market.resolve(symbol, exchange);
+				items = await app.news.forSecurity(t.exchange, t.symbol, limit);
+				title = `${t.exchange}:${t.symbol} news`;
+			} else {
+				items = await app.db.news.list({ market: exchange, limit });
+				title = `${exchange ?? "All markets"} news`;
+			}
+			if (json) return items;
+			out(heading(title, `${items.length} latest`));
+			for (const i of items) {
+				const tone =
+					i.sentiment >= TONE_THRESHOLD ? c.green("▲") : i.sentiment <= -TONE_THRESHOLD ? c.red("▼") : c.dim("•");
+				out(`  ${tone} ${c.dim(i.publishedAt.slice(0, 10))}  ${i.title}`);
+				out(`              ${c.dim(`${i.source} · ${i.url}`)}`);
+			}
+			if (!items.length)
+				out(c.dim("  None yet. Run `nvest news --sync` (or start `nvest serve`) to collect headlines."));
+			else out(c.dim("\n  ▲/▼ is a rough reading of each headline's wording, not advice."));
+		},
+	},
+	factors: {
+		usage: "factors [--exchange NGX|US|CRYPTO]",
+		summary: "Do news and market context improve the odds? Live results and a price replay, per feature",
+		options: exchangeFlag,
+		async run(app, _args, flags, json) {
+			const exchange = parseExchange(str(flags.exchange)) ?? "NGX";
+			const r = await factorReport(app.db, exchange);
+			if (json) return r;
+			const rate = (g: { trades: number; winRate: number | null }) => (g.trades ? `${g.winRate}% of ${g.trades}` : "—");
+			for (const [title, part] of [
+				["Live results", r.live],
+				["Replay on stored prices (hindsight; never changes a number)", r.replay],
+			] as const) {
+				out(heading(`${exchange} · ${title}`, `${part.trades} finished signals`));
+				out(
+					table(
+						part.factors.map((e) => ({ ...e })),
+						[
+							{ header: "Feature", value: (e) => e.label },
+							{ header: "With", value: (e) => rate(e.withFactor) },
+							{ header: "Without", value: (e) => rate(e.without) },
+							{
+								header: "Gap",
+								value: (e) => (e.liftPts === null ? "—" : `${e.liftPts > 0 ? "+" : ""}${e.liftPts} pts`),
+							},
+							{ header: "Verdict", value: (e) => e.status },
+						],
+					),
+				);
+			}
+			out(
+				c.dim(
+					`\n  A feature "helps" or "hurts" with ${r.minPerGroup}+ finished signals each side and |z| ≥ ${r.zBar}; only live results can adjust a displayed chance.`,
+				),
+			);
 		},
 	},
 	record: {

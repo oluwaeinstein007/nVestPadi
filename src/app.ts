@@ -8,12 +8,14 @@ import { type Config, describeDatabase } from "./config.js";
 import { TelegramClient } from "./integrations/telegram.js";
 import { errorMessage, logger } from "./lib/logger.js";
 import { CoinGecko } from "./markets/coingecko.js";
+import { NEWS_FEEDS } from "./markets/news.js";
 import type { Exchange } from "./markets/types.js";
 import { AccountService } from "./services/accountService.js";
 import { AlertService, type TriggeredAlert } from "./services/alertService.js";
 import { AuthService } from "./services/authService.js";
 import { BillingService } from "./services/billingService.js";
 import { BotService } from "./services/botService.js";
+import { CommunityService } from "./services/communityService.js";
 import { DigestService } from "./services/digestService.js";
 import { DisclosureService } from "./services/disclosureService.js";
 import { FundingService } from "./services/fundingService.js";
@@ -22,6 +24,7 @@ import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
 import { type Mailer, createMailer } from "./services/mailer.js";
 import { MarketService, type SyncResult } from "./services/marketService.js";
+import { NewsService } from "./services/newsService.js";
 import { Notifier } from "./services/notifier.js";
 import { PortfolioService } from "./services/portfolioService.js";
 import { type LedgerUpdate, SignalLedger } from "./services/signalLedger.js";
@@ -54,6 +57,10 @@ export interface App {
 	sizing: SizingService;
 	/** NGX filings and dividends. */
 	disclosures: DisclosureService;
+	/** Per-stock discussion: posts, comments, likes. */
+	community: CommunityService;
+	/** Market news from publisher feeds, with a rough tone per story. */
+	news: NewsService;
 	funding: FundingService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
@@ -110,6 +117,12 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const ledger = new SignalLedger(db);
 	const sizing = new SizingService(db, market);
 	const disclosures = new DisclosureService(db, ai, (user) => accounts.meterAiQuestion(user));
+	const community = new CommunityService(db, config.mode);
+	const news = new NewsService(
+		db,
+		undefined,
+		config.newsSources ? NEWS_FEEDS.filter((f) => config.newsSources?.includes(f.id)) : NEWS_FEEDS,
+	);
 	const funding = new FundingService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
@@ -135,6 +148,8 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		ledger,
 		sizing,
 		disclosures,
+		community,
+		news,
 		funding,
 		telegram,
 		// Assigned below: the bot needs the finished app.
@@ -270,6 +285,13 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 						.filter(Boolean)
 						.join(" · ") ||
 					"Set DISCORD_WEBHOOK_URL for digests, DISCORD_APPLICATION_ID + DISCORD_PUBLIC_KEY for slash commands",
+			});
+			checks.push({
+				name: "News",
+				status: config.news ? "ok" : "off",
+				detail: config.news
+					? "Publisher RSS feeds (Nairametrics, BusinessDay, Punch, Premium Times, Cointelegraph, CoinDesk) plus Yahoo Finance per ticker, while `serve` runs"
+					: "NEWS=false",
 			});
 			checks.push({
 				name: "Digests",

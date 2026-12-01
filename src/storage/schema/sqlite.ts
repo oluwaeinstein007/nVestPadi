@@ -267,4 +267,86 @@ export const SQLITE_MIGRATIONS: string[] = [
 	);
 	CREATE INDEX idx_market_events_kind ON market_events (kind, date);
 	`,
+
+	// 8 — v3.8: per-stock community (posts with a bull/bear stance, comments, likes) and member reports
+	`
+	CREATE TABLE posts (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		exchange   TEXT NOT NULL,
+		symbol     TEXT NOT NULL,
+		stance     TEXT NOT NULL DEFAULT 'neutral' CHECK (stance IN ('bullish', 'bearish', 'neutral')),
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_posts_symbol ON posts (exchange, symbol, created_at);
+	CREATE INDEX idx_posts_created ON posts (created_at);
+	CREATE INDEX idx_posts_user ON posts (user_id, created_at);
+
+	CREATE TABLE comments (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_comments_post ON comments (post_id, created_at);
+	CREATE INDEX idx_comments_user ON comments (user_id, created_at);
+
+	CREATE TABLE post_likes (
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		PRIMARY KEY (post_id, user_id)
+	);
+
+	-- Reports are kept after review (resolved_at set) so a restored post isn't hidden again by the same reports.
+	CREATE TABLE reports (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		kind        TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+		target_id   INTEGER NOT NULL,
+		user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		reason      TEXT,
+		created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+		resolved_at TEXT,
+		UNIQUE (kind, target_id, user_id)
+	);
+	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
+	`,
+
+	// 9 — v3.8: market news (headline, short snippet and link only) and the stocks each story is about
+	`
+	CREATE TABLE news_items (
+		id           INTEGER PRIMARY KEY AUTOINCREMENT,
+		url_hash     TEXT NOT NULL UNIQUE,
+		url          TEXT NOT NULL,
+		title        TEXT NOT NULL,
+		source       TEXT NOT NULL,
+		market       TEXT NOT NULL,
+		snippet      TEXT,
+		published_at TEXT NOT NULL,
+		fetched_at   TEXT NOT NULL DEFAULT (datetime('now')),
+		sentiment    REAL NOT NULL
+	);
+	CREATE INDEX idx_news_published ON news_items (published_at);
+	CREATE INDEX idx_news_market ON news_items (market, published_at);
+
+	-- published_at is repeated here so a stock's recent stories come from one index.
+	CREATE TABLE news_links (
+		news_id      INTEGER NOT NULL REFERENCES news_items (id) ON DELETE CASCADE,
+		exchange     TEXT NOT NULL,
+		symbol       TEXT NOT NULL,
+		published_at TEXT NOT NULL,
+		PRIMARY KEY (news_id, exchange, symbol)
+	);
+	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
+	`,
+
+	// 10 — v3.8: context factors (news tone, volume, market trend…) stored with each logged signal, as they were when
+	// it was shown, so their effect on outcomes can be measured later without hindsight
+	`
+	ALTER TABLE signal_log ADD COLUMN factors TEXT;
+	`,
 ];

@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { type CostTable, parseCosts } from "./analysis/costs.js";
 /**
  * Application configuration — the single place that reads `process.env`.
  *
@@ -6,10 +10,7 @@
  * AI, email delivery and billing light up as their variables are set.
  * See `.env.example` for documentation of each variable.
  */
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { z } from "zod";
-import { type CostTable, parseCosts } from "./analysis/costs.js";
+import { NEWS_FEEDS } from "./markets/news.js";
 
 export type AIProviderName = "openai" | "gemini";
 
@@ -77,6 +78,10 @@ export interface Config {
 	};
 	/** Send daily market digests to broadcast channels and personal digests to users. */
 	digests: boolean;
+	/** Collect market news from publisher feeds while `serve` runs. */
+	news: boolean;
+	/** Feed ids to read (see `NEWS_FEEDS`); null = all of them. */
+	newsSources: string[] | null;
 	/** While a market is open, re-sync it this often (minutes); 0 = only the regular sync. */
 	liveSyncMinutes: number;
 	coingeckoApiKey: string | null;
@@ -188,6 +193,8 @@ const EnvSchema = z
 			.optional(),
 		DISCORD_BOT_TOKEN: z.string().optional(),
 		DAILY_DIGEST: bool.default("true"),
+		NEWS: bool.default("true"),
+		NEWS_SOURCES: z.string().optional(),
 		LIVE_SYNC_MINUTES: z.coerce.number().int().min(0).max(240).default(5),
 		COINGECKO_API_KEY: z.string().optional(),
 		/** Buy/sell trading costs in %, e.g. "NGX=1.48/1.8,US=0.25/0.25" (see analysis/costs.ts). */
@@ -286,6 +293,15 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 		);
 	}
 
+	const known = NEWS_FEEDS.map((f) => f.id);
+	const unknown = (env.NEWS_SOURCES ?? "")
+		.split(",")
+		.map((id) => id.trim().toLowerCase())
+		.filter((id) => id && !known.includes(id));
+	if (unknown.length) {
+		warnings.push(`NEWS_SOURCES names unknown feeds (${unknown.join(", ")}). Known: ${known.join(", ")}.`);
+	}
+
 	// DATABASE_URL wins. A PostgreSQL URL in DATABASE_PATH is an easy mistake, so honour it and say what to change.
 	let postgresUrl = env.DATABASE_URL;
 	if (!postgresUrl && isPostgresUrl(env.DATABASE_PATH)) {
@@ -356,6 +372,12 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 					: null,
 		},
 		digests: env.DAILY_DIGEST,
+		news: env.NEWS,
+		newsSources: env.NEWS_SOURCES
+			? env.NEWS_SOURCES.split(",")
+					.map((id) => id.trim().toLowerCase())
+					.filter(Boolean)
+			: null,
 		liveSyncMinutes: env.LIVE_SYNC_MINUTES,
 		coingeckoApiKey: env.COINGECKO_API_KEY ?? null,
 		costs: parseCosts(env.TRADING_COSTS),

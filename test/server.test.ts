@@ -169,6 +169,72 @@ describe("HTTP API (cloud mode)", () => {
 		assert.equal((await call("/track-record")).status, 200);
 	});
 
+	it("serves the community, news and factor evidence", async () => {
+		// Everything except the public evidence page needs a session.
+		assert.equal((await call("/api/community/feed")).status, 401);
+		assert.equal((await call("/api/news")).status, 401);
+		assert.equal((await call("/api/public/factors?exchange=NGX", { origin: null })).status, 200);
+
+		const me = await app.db.users.byEmail("ada@example.com");
+		await app.db.users.update(me?.id as number, { emailVerifiedAt: "2026-12-01 09:00:00" });
+		const posted = await call("/api/community/posts", {
+			cookie: owner,
+			body: { exchange: "NGX", symbol: "gtco", stance: "bullish", body: "Looks strong <script>alert(1)</script>" },
+		});
+		assert.equal(posted.status, 200);
+		const { post } = await json<{ post: { id: number; symbol: string; body: string; author: string } }>(posted);
+		assert.equal(post.symbol, "GTCO");
+		// Stored as typed: the page escapes it, the API doesn't pretend to sanitise.
+		assert.match(post.body, /<script>/);
+		assert.match(post.author, /^\S+( \S\.)?$/, "never an email address");
+
+		const bad = await call("/api/community/posts", {
+			cookie: owner,
+			body: { exchange: "NGX", symbol: "GTCO", body: " " },
+		});
+		assert.equal(bad.status, 400);
+		const cross = await call("/api/community/posts", {
+			cookie: owner,
+			origin: "https://evil.example",
+			body: { exchange: "NGX", symbol: "GTCO", body: "csrf attempt" },
+		});
+		assert.equal(cross.status, 403);
+
+		const like = await json<{ likes: number }>(
+			await call(`/api/community/posts/${post.id}/like`, { cookie: owner, method: "PUT" }),
+		);
+		assert.equal(like.likes, 1);
+		const feed = await json<{ posts: { id: number }[]; mood: { bullish: number } }>(
+			await call("/api/community/feed?exchange=NGX&symbol=GTCO", { cookie: owner }),
+		);
+		assert.deepEqual(
+			feed.posts.map((p) => p.id),
+			[post.id],
+		);
+		assert.equal(feed.mood.bullish, 1);
+		assert.equal((await call("/api/admin/community/reports", { cookie: owner })).status, 200);
+
+		await app.db.news.save(
+			{
+				urlHash: "srv1",
+				url: "https://example.com/gtco",
+				title: "GTCO profit jumps",
+				source: "Test",
+				market: "NGX",
+				snippet: null,
+				publishedAt: "2026-11-30 10:00:00",
+				sentiment: 0.7,
+			},
+			[{ exchange: "NGX", symbol: "GTCO" }],
+		);
+		const news = await json<{ items: { title: string }[] }>(await call("/api/news?market=NGX", { cookie: owner }));
+		assert.equal(news.items[0]?.title, "GTCO profit jumps");
+		const forStock = await json<{ items: unknown[]; context: { count: number } }>(
+			await call("/api/securities/NGX/GTCO/news", { cookie: owner }),
+		);
+		assert.equal(forStock.items.length, 1);
+	});
+
 	it("serves signal ideas and NGX live quotes from stored data", async () => {
 		const signals = await json<{ ideas: unknown[]; market: { BUY: { symbols: number } }; rules: { horizon: number } }>(
 			await call("/api/signals?exchange=NGX&side=BUY", { cookie: owner }),

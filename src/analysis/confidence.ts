@@ -33,6 +33,11 @@ export interface Confidence {
 	level: "high" | "medium" | "low";
 	/** Closed past signals behind the estimate. */
 	basis: { own: number; market: number; live: number };
+	/**
+	 * Context factors (news, market trend…) whose effect live results have proven, and the points they added to
+	 * `probability` and its range. Absent when none applied.
+	 */
+	adjustment?: { points: number; factors: { id: string; label: string; points: number }[] };
 }
 
 /** How many trades the market-wide record is worth when judging one security. */
@@ -61,8 +66,7 @@ export function estimateConfidence(
 	const low = Math.max(0, p - Z90 * sd);
 	const high = Math.min(1, p + Z90 * sd);
 
-	const bar = base ?? 0.5;
-	const level = low > bar ? "high" : p > bar + 0.02 ? "medium" : "low";
+	const level = levelOf(low, p, base);
 	return {
 		probability: round(p * 100, 0),
 		low: round(low * 100, 0),
@@ -70,6 +74,31 @@ export function estimateConfidence(
 		baseRate: baseRatePct === null ? null : round(baseRatePct, 0),
 		level,
 		basis: { own: own.trades, market: market.trades, live: live.trades },
+	};
+}
+
+/** high: the whole range clears a random entry. medium: the estimate does but the range overlaps. low: no better. */
+function levelOf(low: number, p: number, base: number | null): Confidence["level"] {
+	const bar = base ?? 0.5;
+	return low > bar ? "high" : p > bar + 0.02 ? "medium" : "low";
+}
+
+/** Shift an estimate by `points` (percentage points), keeping it inside 0–100 and re-judging its level. */
+export function applyAdjustment(
+	c: Confidence,
+	points: number,
+	factors: { id: string; label: string; points: number }[],
+): Confidence {
+	const shift = (v: number) => Math.min(100, Math.max(0, round(v + points, 0)));
+	const probability = shift(c.probability);
+	const low = shift(c.low);
+	return {
+		...c,
+		probability,
+		low,
+		high: shift(c.high),
+		level: levelOf(low / 100, probability / 100, c.baseRate === null ? null : c.baseRate / 100),
+		adjustment: { points, factors },
 	};
 }
 

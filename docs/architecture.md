@@ -87,6 +87,9 @@ api_tokens                    SHA-256 hashed personal tokens (prefix kept for di
 usage                         per-user daily counters (AI questions)
 watchlist, alerts             per user (ON DELETE CASCADE); rows from v2 have user_id NULL until the first account claims them
 holdings                      per-user positions (quantity, average cost)
+posts, comments, post_likes   per-stock community (stance bullish/bearish/neutral); reports keep their history so reviewed items aren't re-hidden
+news_items, news_links        headline, snippet, link, tone; links (exchange, symbol) say which stocks a story is about
+signal_log.factors            JSON of the context readings taken when the signal was logged
 job_state                     idempotency keys for jobs: digest:<MARKET>:<day>, enrich:US:<day>, history:<MARKET>:<SYM>
 securities.venue/industry/market_cap/source_id   listing metadata; source_id = CoinGecko coin id
 ```
@@ -133,6 +136,7 @@ securities.venue/industry/market_cap/source_id   listing metadata; source_id = C
 
 - **Sync** every `--sync-every` minutes (never overlapping), then **backfill** symbols with fewer than 60 sessions (NGX 40, US 15, crypto 5 per run). Each symbol is retried at most once a day, so a slow or rate-limited source is never hammered. Coins stored before daily candles were available get one try at Yahoo OHLC history.
 - **Live sync**: while a market is open (`src/markets/hours.ts`), it's re-synced every `LIVE_SYNC_MINUTES` (default 5) without knowledge-base indexing, so prices, portfolio values, signals and alerts follow the session. The stock view separately polls `GET /api/securities/:exchange/:symbol/live` (`LiveService`, 20-second cache) for a near-live price and 5-minute candles.
+- **News** every 20 minutes (`NewsService`): publisher feeds, then up to 20 Yahoo per-ticker feeds (followed stocks first, resting 55 minutes between reads). Stories are matched to stocks by name or capitalised ticker, and a story is "about" the stocks its headline names.
 - **Digests** are checked every minute. Once a market's time passes on a trading day, it re-syncs if the data is older than 20 minutes, claims `digest:<MARKET>:<day>`, posts the market digest to the broadcast channels, then sends personal digests (`users.last_digest_on` is set before sending, so a crash can't double-send).
 - **Telegram** uses a webhook when a secret and an https `APP_URL` are configured, otherwise long polling. Only one instance per bot token should run either mode.
 

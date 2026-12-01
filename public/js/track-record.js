@@ -31,6 +31,52 @@ function sideCard(t, side) {
 		<p class="muted small">${t.signals} logged · ${t.open} open · ${t.signals - t.open - t.trades} waiting for entry</p></article>`;
 }
 
+const STATUS = {
+	helps: ["helps", "up"],
+	hurts: ["hurts", "down"],
+	"no-clear-effect": ["no clear effect", ""],
+	collecting: ["collecting evidence", "muted"],
+};
+
+function groupCell(g) {
+	return g.trades ? `${g.winRate}% <span class="muted">of ${g.trades}</span>` : '<span class="muted">—</span>';
+}
+
+function factorTable(title, note, source, minPerGroup) {
+	const rows = source.factors
+		.map((e) => {
+			const [label, cls] = STATUS[e.status];
+			const lift = e.liftPts == null ? "—" : `${e.liftPts > 0 ? "+" : ""}${e.liftPts} pts`;
+			return `<tr><td>${esc(e.label)}</td><td>${groupCell(e.withFactor)}</td><td>${groupCell(e.without)}</td><td>${lift}</td><td class="${cls}">${label}</td></tr>`;
+		})
+		.join("");
+	return `<h3>${esc(title)}</h3><p class="muted small">${esc(note)} ${source.trades} finished signals.</p>
+		<div class="record-table-wrap"><table class="record-table"><thead><tr><th>Feature</th><th>Succeeded with it</th><th>Without it</th><th>Gap</th><th>Verdict (needs ${minPerGroup}+ each side)</th></tr></thead><tbody>${rows || '<tr><td class="muted">Nothing to compare yet.</td></tr>'}</tbody></table></div>`;
+}
+
+async function renderFactors() {
+	const box = $("#factors");
+	box.innerHTML = '<p class="muted small">Loading…</p>';
+	try {
+		const f = await api(`/api/public/factors?exchange=${exchange}`);
+		box.innerHTML = `${factorTable(
+			"Live results",
+			"Signals logged with their readings and scored afterwards. Only these can adjust a displayed chance, and only when a feature clears the bar.",
+			f.live,
+			f.minPerGroup,
+		)}${factorTable(
+			"Replayed on past prices",
+			"The same rules run over stored price history. This is hindsight, so it only shows what is worth watching and never changes a number. News can't be replayed: there is no archive of past headlines.",
+			f.replay,
+			f.minPerGroup,
+		)}
+		<details class="how"><summary>What each feature means</summary><ul class="record-how">${f.definitions.map((d) => `<li><b>${esc(d.label)}.</b> ${esc(d.reading)} Expected: ${esc(d.hypothesis)}</li>`).join("")}</ul>
+		<p class="muted small">"Helps" or "hurts" needs a gap of about 2.6 standard errors (roughly a 1% chance of luck, stricter than the usual 5% because several features are tested). A proven feature moves a chance by half the measured gap, at most 6 points.</p></details>`;
+	} catch {
+		box.innerHTML = '<p class="muted small">The evidence couldn\'t be loaded. Try again shortly.</p>';
+	}
+}
+
 function render() {
 	for (const b of $$(".record-tabs button")) b.setAttribute("aria-selected", String(b.dataset.exchange === exchange));
 	const mine = data.exchanges.find((e) => e.exchange === exchange);
@@ -75,6 +121,8 @@ function render() {
 				})
 				.join("")}</tbody>`
 		: `<tbody><tr><td class="muted">No ${exchange} signals logged yet.</td></tr></tbody>`;
+
+	renderFactors();
 
 	const cost = data.costs[exchange];
 	const r = data.rules[exchange];
