@@ -14,7 +14,7 @@ import { type Capture, capture } from "../analysis/hindsight.js";
  * Scoring also checks the confidence estimates: a well-calibrated "60%" should come true about 60% of the time.
  */
 import { signalIdeas, verdict } from "../analysis/ideas.js";
-import { ALL_RULES, ruleFor } from "../analysis/rules.js";
+import { ruleById, ruleFor, rulesFor } from "../analysis/rules.js";
 import { type Side, findExit, movePct } from "../analysis/signals.js";
 import { isoDate, round } from "../lib/util.js";
 import { isMarketOpen } from "../markets/hours.js";
@@ -66,10 +66,11 @@ export interface CalibrationBucket {
 }
 
 export interface TrackRecordReport {
-	/** The rule each market's live record is for (a rule change starts a fresh record). */
-	rules: Record<string, { id: string; name: string }>;
+	/** Each market's current rules, main rule first (a rule change starts a fresh record). */
+	rules: Record<string, { id: string; name: string }[]>;
 	since: string | null;
-	exchanges: { exchange: Exchange; BUY: LiveRecord; SELL: LiveRecord }[];
+	/** One entry per market and current rule that has logged signals, in the market's priority order. */
+	exchanges: { exchange: Exchange; rule: { id: string; name: string }; BUY: LiveRecord; SELL: LiveRecord }[];
 	calibration: {
 		buckets: CalibrationBucket[];
 		/** Mean squared error of the estimates (0 = perfect, 0.25 = always saying 50%). */
@@ -109,7 +110,7 @@ export class SignalLedger {
 				exchange,
 				symbol: i.symbol,
 				side: i.call.side,
-				rule: ruleFor(exchange).id,
+				rule: i.call.rule ?? ruleFor(exchange).id,
 				strength: i.call.strength,
 				reason: i.call.reason,
 				evidence: i.evidence,
@@ -153,8 +154,8 @@ export class SignalLedger {
 	}
 
 	async report(options: { exchange?: Exchange; recent?: number } = {}): Promise<TrackRecordReport> {
-		const all = (await this.db.signals.list({ exchange: options.exchange })).filter(
-			(s) => s.rule === ruleFor(s.exchange).id,
+		const all = (await this.db.signals.list({ exchange: options.exchange })).filter((s) =>
+			rulesFor(s.exchange).some((r) => r.id === s.rule),
 		);
 		const exchanges = [...new Set(all.map((s) => s.exchange))].sort();
 		const closed = all.filter((s) => s.status === "closed" && s.netReturnPct !== null);
@@ -162,12 +163,19 @@ export class SignalLedger {
 		const scored = (list: LoggedSignal[]): ScoredSignal[] =>
 			list.map((s) => ({ ...s, capture: captures.get(s.id) ?? null }));
 		return {
-			rules: Object.fromEntries(EXCHANGES.map((e) => [e, { id: ruleFor(e).id, name: ruleFor(e).name }])),
+			rules: Object.fromEntries(EXCHANGES.map((e) => [e, rulesFor(e).map((r) => ({ id: r.id, name: r.name }))])),
 			since: all.reduce<string | null>((min, s) => (min === null || s.loggedAt < min ? s.loggedAt : min), null),
-			exchanges: exchanges.map((exchange) => {
-				const mine = all.filter((s) => s.exchange === exchange);
-				return { exchange, BUY: live("BUY", mine, captures), SELL: live("SELL", mine, captures) };
-			}),
+			exchanges: exchanges.flatMap((exchange) =>
+				rulesFor(exchange)
+					.map((rule) => ({ rule, mine: all.filter((s) => s.exchange === exchange && s.rule === rule.id) }))
+					.filter(({ mine }) => mine.length > 0)
+					.map(({ rule, mine }) => ({
+						exchange,
+						rule: { id: rule.id, name: rule.name },
+						BUY: live("BUY", mine, captures),
+						SELL: live("SELL", mine, captures),
+					})),
+			),
 			calibration: calibrate(closed),
 			recent: scored(all.slice(0, options.recent ?? 50)),
 		};
@@ -206,7 +214,7 @@ export function score(s: LoggedSignal, bars: PriceBar[]): SignalProgress | null 
 
 	// The same rule's opposite signals close the trade, exactly as in the backtest. Rules that need data beyond
 	// prices only ever fire one way, so they have none.
-	const rule = ALL_RULES.find((r) => r.id === s.rule);
+	const rule = ruleById(s.rule);
 	const opposite = new Set(
 		(rule && !rule.needs ? rule.strategy(bars, {}) : [])
 			.filter((g) => g.strength !== "weak" && g.signal !== "HOLD" && g.signal !== s.side)

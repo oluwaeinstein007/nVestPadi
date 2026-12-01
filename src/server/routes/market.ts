@@ -11,9 +11,9 @@ import {
 	vsIdeal,
 	windowCovered,
 } from "../../analysis/hindsight.js";
-import { callConfidence, signalIdeas, signalSummary } from "../../analysis/ideas.js";
+import { callConfidence, signalIdeas, signalSummaries, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
-import { ruleFor } from "../../analysis/rules.js";
+import { type SignalRule, ruleById, ruleFor, rulesFor } from "../../analysis/rules.js";
 import { MIN_TRADES } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
@@ -76,7 +76,9 @@ export function marketRoutes(r: Router, app: App) {
 				costs: Object.fromEntries(
 					EXCHANGES.map((e) => [e, { ...costsFor(e), roundTripPct: Number(roundTripPct(costsFor(e)).toFixed(2)) }]),
 				),
-				rules: Object.fromEntries(EXCHANGES.map((e) => [e, { ...ruleInfo(e), minTrades: MIN_TRADES }])),
+				rules: Object.fromEntries(
+					EXCHANGES.map((e) => [e, rulesFor(e).map((r) => ({ ...ruleInfo(r), minTrades: MIN_TRADES }))]),
+				),
 			};
 			records.set(key, { at: Date.now(), data });
 			return data;
@@ -122,10 +124,11 @@ export function marketRoutes(r: Router, app: App) {
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			report.call ? callConfidence(app.db, exchange, report.call) : null,
-			signalSummary(app.db, exchange),
+			signalSummary(app.db, exchange, report.call?.rule ?? undefined),
 		]);
 		// Whether the market's rule still beats a random entry, per side (see analysis/edge.ts).
-		const edge = { BUY: summary.BUY.edge, SELL: summary.SELL.edge, rule: ruleInfo(exchange) };
+		const rule = ruleById(report.call?.rule ?? "") ?? ruleFor(exchange);
+		const edge = { BUY: summary.BUY.edge, SELL: summary.SELL.edge, rule: ruleInfo(rule) };
 		const costs = costsFor(exchange);
 		const hindsight = {
 			windows: hindsightWindows(history, costs),
@@ -191,8 +194,11 @@ export function marketRoutes(r: Router, app: App) {
 		return {
 			ideas: await signalIdeas(app.db, q.exchange, q),
 			market: await signalSummary(app.db, q.exchange),
+			// Every rule of the market (main first), for markets with more than one.
+			markets: await signalSummaries(app.db, q.exchange),
 			rules: {
-				...ruleInfo(q.exchange),
+				...ruleInfo(ruleFor(q.exchange)),
+				all: rulesFor(q.exchange).map(ruleInfo),
 				minTrades: MIN_TRADES,
 				costPct: Number(roundTripPct(costsFor(q.exchange)).toFixed(2)),
 			},
@@ -292,8 +298,7 @@ export function marketRoutes(r: Router, app: App) {
 	});
 }
 
-/** What the UI shows about a market's signal rule. */
-function ruleInfo(exchange: Exchange) {
-	const rule = ruleFor(exchange);
+/** What the UI shows about a signal rule. */
+function ruleInfo(rule: SignalRule) {
 	return { id: rule.id, name: rule.name, summary: rule.summary, ...rule.exits };
 }

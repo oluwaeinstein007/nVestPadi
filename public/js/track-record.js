@@ -33,11 +33,19 @@ function sideCard(t, side) {
 
 function render() {
 	for (const b of $$(".record-tabs button")) b.setAttribute("aria-selected", String(b.dataset.exchange === exchange));
-	const mine = data.exchanges.find((e) => e.exchange === exchange);
+	const rules = data.rules?.[exchange] ?? [];
+	const records = data.exchanges.filter((e) => e.exchange === exchange);
 	$("#since").textContent = data.since
-		? `Tracking since ${data.since.slice(0, 10)} · rule: ${esc(data.rules?.[exchange]?.name ?? "")}`
+		? `Tracking since ${data.since.slice(0, 10)} · ${rules.length > 1 ? "rules" : "rule"}: ${rules.map((r) => r.name).join(", ")}`
 		: "Tracking starts with the next market sync.";
-	$("#stats").innerHTML = sideCard(mine?.BUY, "BUY") + sideCard(mine?.SELL, "SELL");
+	$("#stats").innerHTML = records.length
+		? records
+				.map(
+					(r) =>
+						`${records.length > 1 ? `<h3 class="rule-name">${esc(r.rule.name)}</h3>` : ""}${sideCard(r.BUY, "BUY")}${sideCard(r.SELL, "SELL")}`,
+				)
+				.join("")
+		: sideCard(undefined, "BUY") + sideCard(undefined, "SELL");
 
 	const c = data.calibration;
 	const rows = c.buckets
@@ -77,11 +85,10 @@ function render() {
 		: `<tbody><tr><td class="muted">No ${exchange} signals logged yet.</td></tr></tbody>`;
 
 	const cost = data.costs[exchange];
-	const r = data.rules[exchange];
 	$("#how").innerHTML = [
-		r.summary,
+		...rules.map((r) => `${r.name}: ${r.summary}`),
 		"A signal is logged the first time the app shows it. The trade is scored from the open of the next session, so a signal spotted late, or mid-session before the close confirmed it, counts from when you could actually have acted.",
-		`It exits at the stop or target shown with the signal, on an opposite signal, or after ${r.horizon} sessions, whichever comes first.`,
+		`It exits at the stop or target shown with the signal, on an opposite signal, or after ${rules.map((r) => `${r.horizon} sessions${rules.length > 1 ? ` (${r.name})` : ""}`).join(" or ")}, whichever comes first.`,
 		`Results are after an estimated ${cost.roundTripPct}% round trip in trading costs (buy ${cost.buyPct}%, sell ${cost.sellPct}%). ${exchange === "NGX" ? "That covers 1% brokerage, SEC, NGX and CSCS fees, VAT and stamp duty." : "Naira–dollar exchange costs are not included."}`,
 		"A SELL counts as a success when the price falls by more than the costs of selling and buying back.",
 		'"Took of best" compares a finished signal with the best single buy-then-sell (or, for a SELL, the biggest fall) over the days it was open, after the same costs. That best trade is only knowable afterwards, so it is a ceiling, not a target. It is blank when nothing profitable was on offer.',

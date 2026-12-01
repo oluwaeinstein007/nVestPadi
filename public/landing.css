@@ -1273,6 +1273,12 @@ button.btn {
 	grid-template-columns: 1fr 1fr;
 	gap: 16px;
 }
+/* A market with several rules: one heading per rule, spanning both cards. */
+.record-stats .rule-name {
+	grid-column: 1 / -1;
+	margin: 8px 0 -4px;
+	font-size: 15px;
+}
 .record-card {
 	border: 1px solid var(--border);
 	border-radius: var(--radius);

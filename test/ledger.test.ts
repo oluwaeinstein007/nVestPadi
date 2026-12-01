@@ -116,7 +116,7 @@ describe("signal ledger", () => {
 		);
 		assert.ok(report.calibration.brier !== null);
 		// The live outcome now feeds the confidence of future signals.
-		assert.deepEqual((await db.signals.outcomes("NGX", report.rules.NGX?.id ?? "")).BUY, { wins: 1, trades: 1 });
+		assert.deepEqual((await db.signals.outcomes("NGX", report.rules.NGX?.[0]?.id ?? "")).BUY, { wins: 1, trades: 1 });
 		await db.close();
 	});
 

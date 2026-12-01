@@ -4,7 +4,7 @@ import { round } from "../lib/util.js";
  * horizons, 52-week range, key indicators, trend and a plain-English summary.
  */
 import type { PriceBar, Security } from "../markets/types.js";
-import { type SignalContext, ruleFor } from "./rules.js";
+import { type SignalContext, rulesFor } from "./rules.js";
 import { type BacktestTrade, type SignalAnalysis, analyzeSignals, describeTrack } from "./signals.js";
 import * as ta from "./technicalAnalysis.js";
 
@@ -110,7 +110,9 @@ export function buildReport(security: Security, bars: PriceBar[], context: Signa
 	const lastSignal = rawSignals[rawSignals.length - 1];
 	// Only surface a signal if it fired in the last 5 sessions.
 	const signal = lastSignal && lastSignal.index >= bars.length - 5 ? lastSignal : null;
-	const signals = analyzeSignals(bars, { rule: ruleFor(security.exchange), context });
+	// The market's rules in priority order: the first with a current call wins, else the main rule's record.
+	const analyses = rulesFor(security.exchange).map((rule) => analyzeSignals(bars, { rule, context }));
+	const signals = (analyses.find((a) => a.call) ?? analyses[0]) as ReturnType<typeof analyzeSignals>;
 
 	const report: SecurityReport = {
 		security,

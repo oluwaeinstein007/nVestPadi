@@ -13,7 +13,9 @@
  *   unusual premium to bet on a fall (funding in its bottom 10% of the past six months), coins beat a random entry
  *   clearly from 2022 on (t 3.5), but not over the full 2020–2026 record (t 1.2) — "promising", not proven.
  * - US: no price pattern beat a random entry after 2021 (the short-term dip-buying edges of the 2010s have faded),
- *   and breakouts did worse than random.
+ *   and breakouts did worse than random; they're kept as information. Insider buying did: open-market purchases of
+ *   $250k+ by a CEO or CFO beat a random entry before 2022 (t 2.8) and after (t 2.1), in 8 of 9 years, across
+ *   809 stocks (SEC Form 4 filings 2016–2026). Smaller or broader insider-buying rules worked before 2022 and faded.
  * - SELL signals: none had an edge in any market; they're still shown (and close BUY trades) but flagged.
  */
 import { round } from "../lib/util.js";
@@ -21,10 +23,23 @@ import type { Exchange, PriceBar } from "../markets/types.js";
 import { type Side, breakoutStrategy } from "./signals.js";
 import { type TradingSignal, sma } from "./technicalAnalysis.js";
 
-/** Data beyond prices that some rules need, keyed by ISO date. */
+/** An open-market purchase by a company insider, as reported on SEC Form 4. */
+export interface InsiderBuy {
+	/** When the filing became public (ISO date): the earliest anyone else could act on it. */
+	filed: string;
+	insider: string;
+	/** e.g. "CEO", "Pres, CEO", "Chief Financial Officer", "Director". */
+	title: string;
+	/** Dollar value bought in the filing. */
+	value: number;
+}
+
+/** Data beyond prices that some rules need. */
 export interface SignalContext {
-	/** Perpetual-futures funding, % per day (summed over the day's funding payments). */
+	/** Perpetual-futures funding, % per day (summed over the day's funding payments), by ISO date. */
 	funding?: Map<string, number>;
+	/** Insider purchases, oldest first. */
+	insiderBuys?: InsiderBuy[];
 }
 
 export interface Exits {
@@ -66,6 +81,11 @@ export interface SignalRule {
 	strategy: (bars: PriceBar[], context: SignalContext) => TradingSignal[];
 	/** Long-run evidence per side; null where the research found no edge. */
 	evidence: Record<Side, Evidence | null>;
+	/**
+	 * Judged only across many securities: the rule fires rarely on any one (an insider buy, a funding extreme), so a
+	 * security's own handful of past signals says little, and the research record is the starting point instead.
+	 */
+	pooled?: boolean;
 }
 
 /** The t-statistic the research evidence must reach for a rule to count as having an edge. */
@@ -184,6 +204,7 @@ export const FUNDING_RULE: SignalRule = {
 		"BUY when perpetual-futures funding falls into its bottom 10% of the past six months (traders paying up to bet on a fall).",
 	exits: SHORT_EXITS,
 	needs: "funding",
+	pooled: true,
 	strategy: fundingStrategy,
 	evidence: {
 		BUY: {
@@ -199,15 +220,94 @@ export const FUNDING_RULE: SignalRule = {
 	},
 };
 
-const RULES: Record<Exchange, SignalRule> = {
-	NGX: NGX_RULE,
-	US: US_RULE,
-	CRYPTO: FUNDING_RULE,
+/** Purchases smaller than this don't count: a token buy says little about what the boss expects. */
+export const INSIDER_MIN_VALUE = 250_000;
+/** Average daily dollar volume (20 sessions) a stock needs, so a signal is tradeable without moving the price. */
+const INSIDER_MIN_DOLLAR_VOLUME = 1_000_000;
+
+/** CEO or CFO, in either SEC's long form or the short titles insider sites use. */
+export const isTopOfficer = (title: string) => /\b(CEO|CFO)\b|chief (executive|financial) officer/i.test(title);
+
+/**
+ * BUY on the session a CEO's or CFO's open-market purchase of $250k+ was filed with the SEC (entered at the next
+ * open, so only once it was public), in stocks trading at least $1M a day.
+ */
+export function insiderStrategy(bars: PriceBar[], context: SignalContext): TradingSignal[] {
+	const buys = (context.insiderBuys ?? []).filter((b) => isTopOfficer(b.title) && b.value >= INSIDER_MIN_VALUE);
+	if (!buys.length) return [];
+	// Several filings can land on one session (CEO and CFO buying together): one signal carrying their total.
+	const bySession = new Map<number, InsiderBuy[]>();
+	for (const b of buys) {
+		// The last session on or before the filing date; a filing after the close is acted on the next morning.
+		let i = -1;
+		for (let k = bars.length - 1; k >= 0; k--) {
+			if ((bars[k] as PriceBar).date <= b.filed) {
+				i = k;
+				break;
+			}
+		}
+		if (i < 20) continue;
+		let dollars = 0;
+		for (let k = i - 20; k < i; k++) dollars += (bars[k] as PriceBar).close * ((bars[k] as PriceBar).volume ?? 0);
+		if (dollars / 20 < INSIDER_MIN_DOLLAR_VOLUME) continue;
+		bySession.set(i, [...(bySession.get(i) ?? []), b]);
+	}
+	const out: TradingSignal[] = [];
+	for (const [i, group] of bySession) {
+		const value = group.reduce((a, b) => a + b.value, 0);
+		const who = group.map((b) => `${b.insider} (${b.title})`).join(" and ");
+		out.push({
+			index: i,
+			date: bars[i]?.date,
+			signal: "BUY",
+			strength: value >= 1_000_000 ? "strong" : "moderate",
+			reason: `${who} bought $${round(value / 1e6, 2)}M of stock on the open market (filed ${(group.at(-1) as InsiderBuy).filed})`,
+		});
+	}
+	return out.sort((a, b) => a.index - b.index);
+}
+
+export const INSIDER_RULE: SignalRule = {
+	id: "insider-ceo-cfo-250k",
+	name: "CEO/CFO buying",
+	summary:
+		"BUY when a CEO or CFO buys $250k or more of their own company's stock on the open market (SEC Form 4), once the filing is public.",
+	exits: SWING_EXITS,
+	needs: "insiderBuys",
+	pooled: true,
+	strategy: insiderStrategy,
+	evidence: {
+		BUY: {
+			sample: "2017–2026, 2,733 liquid US stocks",
+			trades: 1699,
+			winRate: 48.4,
+			baseRate: 43.6,
+			excessPct: 1.15,
+			t: 3.4,
+		},
+		SELL: null,
+	},
 };
 
-export function ruleFor(exchange: Exchange): SignalRule {
+/** Each market's rules, the one with the strongest evidence first: when several fire, its call wins. */
+const RULES: Record<Exchange, SignalRule[]> = {
+	NGX: [NGX_RULE],
+	US: [INSIDER_RULE, US_RULE],
+	CRYPTO: [FUNDING_RULE],
+};
+
+export function rulesFor(exchange: Exchange): SignalRule[] {
 	return RULES[exchange];
 }
 
-/** Every rule id that has ever been used for a market, newest first (the live record is kept per rule). */
-export const ALL_RULES: SignalRule[] = [NGX_RULE, US_RULE, FUNDING_RULE];
+/** A market's main rule (the first of `rulesFor`). */
+export function ruleFor(exchange: Exchange): SignalRule {
+	return RULES[exchange][0] as SignalRule;
+}
+
+/** Every rule in use, for looking one up by the id stored with a logged signal. */
+export const ALL_RULES: SignalRule[] = [NGX_RULE, INSIDER_RULE, US_RULE, FUNDING_RULE];
+
+export function ruleById(id: string): SignalRule | undefined {
+	return ALL_RULES.find((r) => r.id === id);
+}

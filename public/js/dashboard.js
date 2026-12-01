@@ -774,7 +774,8 @@ function renderSecurity({ report: r, history, watched, confidence, hindsight, ed
 async function loadSignals() {
 	const box = $("#signals");
 	const side = state.signalSide;
-	const { ideas, rules, market } = await api(`/api/signals?exchange=${state.exchange}&side=${side}&limit=50`);
+	const { ideas, rules, market, markets } = await api(`/api/signals?exchange=${state.exchange}&side=${side}&limit=50`);
+	const ruleNames = new Map((rules.all ?? []).map((r) => [r.id, r.name]));
 	const cur = currency();
 	// Evidence-backed ideas lead; the rest (too few past signals, or no better than chance) sit behind a toggle.
 	const backed = ideas.filter((i) => i.evidence === "backed");
@@ -789,7 +790,7 @@ async function loadSignals() {
 			: "";
 		return `<li><button type="button" data-open="${esc(i.exchange)}:${esc(i.symbol)}" title="${esc(i.call.reason)}">
 			<span class="sym"><span><b>${esc(i.symbol)}</b><span class="signal ${side} small">${i.call.strength}</span></span><span class="name">${esc(i.name)}</span></span>
-			<span class="lv"><span>${cur}${fmtPrice(i.close)} ${chg(i.changePct)}</span><span class="muted small">${levels}</span></span>
+			<span class="lv"><span>${cur}${fmtPrice(i.close)} ${chg(i.changePct)}</span><span class="muted small">${ruleNames.size > 1 && ruleNames.has(i.call.rule) ? `${esc(ruleNames.get(i.call.rule))} · ` : ""}${levels}</span></span>
 			${confidenceBadge(i.confidence)}
 		</button></li>`;
 	};
@@ -816,7 +817,11 @@ async function loadSignals() {
 	const note = ideas.length
 		? `Badge = estimated chance the signal ${side === "BUY" ? "makes money" : "is followed by a fall"} within ${rules.horizon} sessions after ~${rules.costPct}% trading costs, and how confident that estimate is. Based on past results, not a forecast. <a href="/track-record?market=${state.exchange.toLowerCase()}" target="_blank" rel="noopener">Live track record</a>.`
 		: "";
-	$("#signals-note").innerHTML = [marketRecord(market[side]), note].filter(Boolean).join(" ");
+	const records = (markets?.length ? markets : [market]).map((m) => {
+		const line = marketRecord(m[side]);
+		return line && markets?.length > 1 ? `<b>${esc(m[side].rule.name)}</b>: ${line}` : line;
+	});
+	$("#signals-note").innerHTML = [...records, note].filter(Boolean).join("<br>");
 }
 
 const EDGE_LABELS = {
