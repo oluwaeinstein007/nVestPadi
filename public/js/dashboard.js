@@ -47,6 +47,9 @@ const RANGES = { "1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 520 };
 async function loadMarket() {
 	const m = await api(`/api/market?exchange=${state.exchange}&top=8`);
 	state.market = m;
+	// Signals can arrive before the market does; redraw them now that "no data yet" can be told from "no signals".
+	const cached = signalCache.get(state.exchange);
+	if (cached) renderSignals(cached.data);
 	$("#session").textContent = m.date ? (isCrypto() ? `24h · ${m.date}` : `Session ${m.date}`) : "";
 	$("#page-sub").textContent = m.date
 		? isCrypto()
@@ -945,8 +948,12 @@ function renderSignals(data) {
 		: "";
 }
 
+/** Both sides, asked for separately so the server's limit applies to each (a combined list could cut one side). */
 async function fetchSignals(exchange) {
-	const data = await api(`/api/signals?exchange=${exchange}&limit=200`);
+	const [buy, sell] = await Promise.all(
+		["BUY", "SELL"].map((side) => api(`/api/signals?exchange=${exchange}&side=${side}&limit=100`)),
+	);
+	const data = { ...buy, ideas: [...buy.ideas, ...sell.ideas] };
 	signalCache.set(exchange, { at: Date.now(), data });
 	return data;
 }
@@ -961,10 +968,11 @@ async function loadSignals() {
 	if (state.exchange === exchange) renderSignals(data);
 }
 
-/** Warm the other markets' signals so switching to them is instant. */
-function prefetchSignals() {
-	for (const exchange of ["NGX", "US", "CRYPTO"]) {
-		if (exchange !== state.exchange && !signalCache.has(exchange)) fetchSignals(exchange).catch(() => undefined);
+/** Warm a market's signals when the pointer or focus reaches its tab, so the switch itself is instant. */
+function prefetchSignals(exchange) {
+	const hit = signalCache.get(exchange);
+	if (exchange !== state.exchange && (!hit || Date.now() - hit.at > SIGNAL_FRESH_MS)) {
+		fetchSignals(exchange).catch(() => undefined);
 	}
 }
 
@@ -1109,19 +1117,21 @@ async function loadDividends() {
 	$("#dividends-intro").textContent = copy.intro;
 	$("#dividends-foot").textContent = copy.foot;
 	let rows;
+	let count;
 	if (exchange === "CRYPTO") {
 		const { yields } = await api("/api/staking");
 		rows = yields.map(stakingRow);
-		$("#dividends-count").textContent = yields.length ? `${yields.length} networks` : "";
+		count = yields.length ? `${yields.length} networks` : "";
 	} else {
 		const { events } = await api(`/api/dividends?exchange=${exchange}`);
 		// Still possible to qualify first (soonest deadline first), then announced or awaiting payment.
 		const order = { open: 0, unknown: 1, qualified: 2, paid: 3 };
 		const list = events.filter((e) => e.status !== "paid").sort((a, b) => order[a.status] - order[b.status]);
 		rows = list.map(dividendRow);
-		$("#dividends-count").textContent = list.length ? `${list.length} upcoming` : "";
+		count = list.length ? `${list.length} upcoming` : "";
 	}
 	if (state.exchange !== exchange) return;
+	$("#dividends-count").textContent = count;
 	const shown = payoutsExpanded ? rows : rows.slice(0, PAYOUT_LIMIT);
 	$("#dividends").innerHTML = rows.length
 		? shown.join("") +
@@ -1487,11 +1497,10 @@ function loadCommunityCard() {
 
 /** Every panel loads independently and at once; a slow or failing one never holds up the rest. */
 async function refreshAll() {
-	const loaders = [
-		loadMarket(),
-		loadWatchlist(),
-		loadAlerts(),
-		loadPortfolio(),
+	// Only the core panels toast when they fail; a flaky secondary feed (news, staking, a Yahoo call) just leaves its
+	// own panel as it was, the same as before the loaders ran in parallel.
+	const core = Promise.allSettled([loadMarket(), loadWatchlist(), loadAlerts(), loadPortfolio()]);
+	const secondary = Promise.allSettled([
 		loadScreen(),
 		loadSignals(),
 		loadDividends(),
@@ -1499,9 +1508,9 @@ async function refreshAll() {
 		loadHindsightScan(),
 		loadNewsCard(state),
 		loadCommunityCard(),
-	];
-	const results = await Promise.allSettled(loaders);
-	const failed = results.find((r) => r.status === "rejected");
+	]);
+	const failed = (await core).find((r) => r.status === "rejected");
+	await secondary;
 	if (failed && failed.reason.status !== 401) toastError(failed.reason);
 }
 
@@ -1633,7 +1642,10 @@ async function syncNow(btn) {
 }
 
 function wireEvents() {
-	for (const b of $$("[data-exchange]")) b.addEventListener("click", () => setExchange(b.dataset.exchange));
+	for (const b of $$("[data-exchange]")) {
+		b.addEventListener("click", () => setExchange(b.dataset.exchange));
+		for (const ev of ["pointerenter", "focus"]) b.addEventListener(ev, () => prefetchSignals(b.dataset.exchange));
+	}
 	for (const b of $$("[data-movers]")) {
 		b.addEventListener("click", () => {
 			state.movers = b.dataset.movers;
@@ -1782,7 +1794,9 @@ function wireEvents() {
 		const side = e.target.closest("[data-switch-side]")?.dataset.switchSide;
 		if (group) {
 			expandedGroups.add(group);
-			renderSignals(signalCache.get(state.exchange).data);
+			const hit = signalCache.get(state.exchange);
+			if (hit) renderSignals(hit.data);
+			else loadSignals().catch(toastError);
 		} else if (side) setSide(side);
 	});
 	$("#dividends").addEventListener("click", (e) => {
@@ -1834,8 +1848,6 @@ async function init() {
 	selectTab("[data-exchange]", (b) => b.dataset.exchange === state.exchange);
 	$("#page-title").textContent = PAGE_TITLES[state.exchange] ?? state.exchange;
 	await refreshAll();
-	// Quietly warm the other markets' signals so switching to them is instant.
-	setTimeout(prefetchSignals, 500);
 
 	if (new URLSearchParams(location.search).get("welcome") === "1") {
 		toast(`Welcome, ${state.account.user.name.split(" ")[0]}! Open any stock to see its full report.`);
