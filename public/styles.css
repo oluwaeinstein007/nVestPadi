@@ -1023,6 +1023,27 @@ table.data .sym span {
 	margin-top: 6px;
 }
 
+/* Admin price-history card */
+.progress {
+	height: 8px;
+	border-radius: 999px;
+	background: var(--surface-2);
+	overflow: hidden;
+	margin: 8px 0;
+}
+.progress i {
+	display: block;
+	height: 100%;
+	width: 0;
+	background: var(--brand);
+	transition: width 0.4s ease;
+}
+.history-actions {
+	display: flex;
+	gap: 8px;
+	margin: 8px 0;
+}
+
 /* Dividends and filings in the security drawer */
 .div-history,
 .filings {

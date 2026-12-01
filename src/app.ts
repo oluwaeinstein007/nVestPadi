@@ -13,6 +13,7 @@ import type { Exchange } from "./markets/types.js";
 import { AccountService } from "./services/accountService.js";
 import { AlertService, type TriggeredAlert } from "./services/alertService.js";
 import { AuthService } from "./services/authService.js";
+import { BackfillJob } from "./services/backfillJob.js";
 import { BillingService } from "./services/billingService.js";
 import { BotService } from "./services/botService.js";
 import { CommunityService } from "./services/communityService.js";
@@ -59,6 +60,8 @@ export interface App {
 	sizing: SizingService;
 	/** NGX filings and dividends. */
 	disclosures: DisclosureService;
+	/** Admin-triggered price-history backfill with progress. */
+	backfill: BackfillJob;
 	/** Per-stock discussion: posts, comments, likes. */
 	community: CommunityService;
 	/** Market news from publisher feeds, with a rough tone per story. */
@@ -159,6 +162,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		ledger,
 		sizing,
 		disclosures,
+		backfill: new BackfillJob(market),
 		community,
 		news,
 		funding,

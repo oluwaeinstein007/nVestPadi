@@ -1458,6 +1458,7 @@ async function refreshAll() {
 		loadScreen(),
 		loadSignals(),
 		loadDividends(),
+		loadHistory(),
 		loadHindsightScan(),
 		loadNewsCard(state),
 		loadCommunityCard(),
@@ -1515,6 +1516,63 @@ function setExchange(exchange) {
 	resetPanels();
 	renderSuggestions();
 	refreshAll();
+}
+
+// Price-history backfill (admins): coverage, a background job and a progress bar.
+let historyTimer = null;
+
+async function loadHistory() {
+	const card = $("#history-card");
+	card.hidden = state.account?.user.role !== "admin";
+	if (card.hidden) return;
+	clearTimeout(historyTimer);
+	const { coverage: c, job } = await api(`/api/admin/history?exchange=${state.exchange}`);
+	const mine = job.exchange === state.exchange;
+	const running = mine && (job.state === "running" || job.state === "stopping");
+	$("#history-text").innerHTML =
+		c.total === 0
+			? `No ${esc(state.exchange)} stocks yet. Run <b>Sync</b> first.`
+			: c.thin === 0
+				? `All <b>${c.total}</b> ${esc(state.exchange)} stocks have enough history.`
+				: `<b>${c.ready}</b> of <b>${c.total}</b> ${esc(state.exchange)} stocks have enough history; <b>${c.thin}</b> don't (${c.due} not yet tried today).`;
+	$("#history-bar").hidden = !running;
+	if (running) $("#history-bar i").style.width = `${job.total ? Math.round((job.attempted / job.total) * 100) : 0}%`;
+	$("#history-msg").textContent = running
+		? `${job.state === "stopping" ? "Stopping…" : "Working…"} ${job.attempted} of ${job.total} tried, ${job.loaded} loaded.`
+		: mine && job.message
+			? job.message
+			: "";
+	$("#history-go").hidden = running;
+	$("#history-go").disabled = c.due === 0;
+	// Everything left failed recently (e.g. the source was unreachable): offer to try again right now.
+	$("#history-retry").hidden = running || c.thin === 0 || c.due > 0;
+	$("#history-stop").hidden = !running || job.state === "stopping";
+	if (running) {
+		historyTimer = setTimeout(() => loadHistory().catch(() => undefined), 3000);
+	} else if (mine && job.state !== "idle" && state.historyJob !== job.startedAt) {
+		// A run just finished: refresh what depends on history.
+		state.historyJob = job.startedAt;
+		refreshAll();
+	}
+}
+
+async function startBackfill(force = false) {
+	try {
+		await api("/api/admin/history/backfill", { method: "POST", body: { exchange: state.exchange, force } });
+		state.historyJob = null;
+		await loadHistory();
+	} catch (err) {
+		toastError(err);
+	}
+}
+
+async function stopBackfill() {
+	try {
+		await api("/api/admin/history/stop", { method: "POST" });
+		await loadHistory();
+	} catch (err) {
+		toastError(err);
+	}
 }
 
 async function syncNow(btn) {
@@ -1670,6 +1728,9 @@ function wireEvents() {
 	});
 
 	$("#sync").addEventListener("click", (e) => syncNow(e.currentTarget));
+	$("#history-go").addEventListener("click", () => startBackfill(false));
+	$("#history-retry").addEventListener("click", () => startBackfill(true));
+	$("#history-stop").addEventListener("click", stopBackfill);
 
 	const setSide = (side) => {
 		state.signalSide = side;

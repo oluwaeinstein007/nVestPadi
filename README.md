@@ -210,7 +210,7 @@ Every `nvest …` in this README means `pnpm nvest …`. To type plain `nvest` a
 
 | Command | Description |
 |---|---|
-| `sync [ngx\|us\|crypto\|all]` | Fetch the latest session, store it, index it and check every account's alerts. `--backfill` fills missing history; `--symbols A,B` `--no-index` `--every MIN` |
+| `sync [ngx\|us\|crypto\|all]` | Fetch the latest session, store it, index it and check every account's alerts. `--backfill` fills missing history (`--retry` also retries stocks that failed recently); `--symbols A,B` `--no-index` `--every MIN` |
 | `history <SYM>` | Backfill daily history. `--exchange` `--range 1mo…max` |
 | `quote <SYM...>` | Latest stored quotes |
 | `analyze <SYM>` | Full technical report |
@@ -398,6 +398,7 @@ Each market has its own rule ([`src/analysis/rules.ts`](src/analysis/rules.ts)),
 - **Tone** ([`src/analysis/sentiment.ts`](src/analysis/sentiment.ts)) is a hand-written finance word list with phrases ("dividend cut") and negation, offline and deterministic. It reads wording, not facts.
 - **News sources** are publishers' own RSS feeds and Yahoo Finance's per-ticker feed. Google News RSS is deliberately not used (its terms allow personal feed readers only). Every publisher's `robots.txt` permits reading its feed, but that isn't a licence. Yahoo's terms are explicit: its RSS feeds may be shown only unmodified, attributed and linked back, "any commercial purpose" is barred without permission, and Yahoo can withdraw a feed at any time. So a hosted (cloud) deployment leaves Yahoo off by default (US stocks then have no news until you list `yahoo` in `NEWS_SOURCES` or get permission). Check the other publishers' terms too; any can be switched off with `NEWS_SOURCES`. Stories link to the publisher and only a headline and 300-character snippet are kept.
 - **Running the replay yourself.** `pnpm nvest factors --exchange NGX` prints both tables. The NGX replay needs about two years of NGX history, which the afx source supplies (`pnpm nvest sync ngx --backfill`, several minutes); where that host is unreachable the table stays at "collecting evidence".
+- **From the dashboard.** Admins get a **Price history** card on the dashboard: how many of the market's stocks have enough history, a **Backfill history** button that runs in the background with a progress bar (it keeps going if you close the page, and can be stopped), and **Retry all** when the remaining stocks all failed recently. If several batches in a row load nothing it stops and says the source is probably unreachable from that server. A stock that failed because of an outage or timeout is retried after 30 minutes; only a genuine "not found" waits until tomorrow.
 
 ### Live track record
 

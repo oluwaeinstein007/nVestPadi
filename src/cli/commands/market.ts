@@ -24,12 +24,13 @@ import { c, compact, heading, kv, pct, price, signalBadge, sparkline, table } fr
 
 export const marketCommands: Record<string, Command> = {
 	sync: {
-		usage: "sync [ngx|us|crypto|all] [--symbols AAPL,MSFT] [--no-index] [--backfill] [--every <minutes>]",
+		usage: "sync [ngx|us|crypto|all] [--symbols AAPL,MSFT] [--no-index] [--backfill [--retry]] [--every <minutes>]",
 		summary: "Fetch the latest session's prices, store them, index them and check alerts",
 		options: {
 			symbols: { type: "string" },
 			"no-index": { type: "boolean" },
 			backfill: { type: "boolean" },
+			retry: { type: "boolean" },
 			every: { type: "string" },
 		},
 		async run(app, args, flags, json) {
@@ -49,7 +50,7 @@ export const marketCommands: Record<string, Command> = {
 			const result = await app.syncAndAlert(exchanges, options);
 			if (flags.backfill) {
 				for (const r of result.results) {
-					const n = await app.market.backfill(r.exchange, { limit: 1000 });
+					const n = await app.market.backfill(r.exchange, { limit: 1000, force: Boolean(flags.retry) });
 					if (!json) out(`${c.green("✔")} ${c.bold(r.exchange)}  backfilled history for ${n} symbols`);
 				}
 			}

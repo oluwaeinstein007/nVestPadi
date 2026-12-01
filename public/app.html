@@ -240,6 +240,19 @@
 			</div>
 
 			<aside class="col-side">
+				<section class="card" id="history-card" hidden>
+					<div class="card-head"><h2>Price history</h2><span class="muted small">admin</span></div>
+					<p class="small" id="history-text"></p>
+					<div class="progress" id="history-bar" hidden><i></i></div>
+					<p class="muted small" id="history-msg" aria-live="polite"></p>
+					<div class="history-actions">
+						<button class="btn" type="button" id="history-go">Backfill history</button>
+						<button class="btn" type="button" id="history-retry" hidden title="Try every stock with thin history again, even ones that failed recently">Retry all</button>
+						<button class="btn" type="button" id="history-stop" hidden>Stop</button>
+					</div>
+					<p class="muted small">Signals, charts and dividend yields need about 60 sessions per stock. Backfilling fetches it one stock at a time and keeps going if you close this page.</p>
+				</section>
+
 				<section class="card ask" id="ask-card">
 					<div class="card-head"><h2>Ask nVestPadi</h2><span class="pill" id="ai-pill">AI</span></div>
 					<p class="muted small" id="ask-quota"></p>

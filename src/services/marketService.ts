@@ -19,6 +19,7 @@ import { fetchNgxHistory, fetchNgxSnapshot } from "../markets/ngx.js";
 import { EXCHANGES, type Exchange, type MarketSnapshot, type PriceBar } from "../markets/types.js";
 import { type YahooRange, fetchCryptoHistory, fetchUsHistory, fetchUsSnapshot } from "../markets/yahoo.js";
 import type { Database } from "../storage/database.js";
+import type { HistoryCoverage } from "./backfillJob.js";
 import { discoveredSymbols } from "./insiderService.js";
 import type { KnowledgeBase } from "./knowledgeBase.js";
 
@@ -33,6 +34,9 @@ export interface SyncResult {
 
 /** Sessions needed before every indicator (incl. MACD and SMA 50) is meaningful. */
 export const MIN_HISTORY = 60;
+/** A failed (not "not found") history fetch is retried after this long. */
+const RETRY_AFTER_MS = 30 * 60_000;
+const RETRY_PREFIX = "retry:";
 
 export class SymbolNotFoundError extends NotFoundError {
 	constructor(symbol: string, exchange?: Exchange) {
@@ -173,28 +177,57 @@ export class MarketService {
 	}
 
 	/**
-	 * Fill in history for symbols that have too little to compute indicators
-	 * (e.g. NGX symbols seen in only a few daily syncs). Runs in the background
-	 * after syncs; each symbol is attempted at most once a day.
+	 * Fill in history for symbols that have too little to compute indicators (e.g. NGX symbols seen in only a few
+	 * daily syncs). Runs in the background after syncs. A symbol that definitively isn't found is skipped until
+	 * tomorrow; one that failed for any other reason (the source down or unreachable, a timeout, a rate limit) is
+	 * skipped for `RETRY_AFTER_MS` only, so an outage doesn't lock a whole market out for the day.
 	 */
-	async backfill(exchange: Exchange, options: { limit?: number; concurrency?: number } = {}): Promise<number> {
-		const today = isoDate(new Date());
+	async backfill(
+		exchange: Exchange,
+		options: { limit?: number; concurrency?: number; force?: boolean } = {},
+	): Promise<number> {
+		return (await this.backfillBatch(exchange, options)).loaded;
+	}
+
+	/** How many of an exchange's stocks have enough stored history, and how many are worth trying right now. */
+	async coverage(exchange: Exchange): Promise<HistoryCoverage> {
+		const now = new Date();
+		const thin = await this.db.market.thinHistory(exchange, MIN_HISTORY);
+		const total = await this.db.count("SELECT COUNT(*) AS n FROM securities WHERE exchange = ?", [exchange]);
+		let due = 0;
+		for (const symbol of thin) if (!(await this.attemptBlocked(exchange, symbol, now))) due++;
+		return { exchange, total, ready: total - thin.length, thin: thin.length, due };
+	}
+
+	/**
+	 * One batch of the backfill. `force` ignores the "tried recently" markers; `skip` holds symbols a caller already
+	 * tried this run (and receives the ones tried here), so a forced run still terminates.
+	 */
+	async backfillBatch(
+		exchange: Exchange,
+		options: { limit?: number; concurrency?: number; force?: boolean; skip?: Set<string> } = {},
+	): Promise<{ tried: string[]; loaded: number }> {
+		const now = new Date();
+		const today = isoDate(now);
 		const limit = options.limit ?? 50;
 		const due: string[] = [];
 		for (const symbol of await this.db.market.thinHistory(exchange, MIN_HISTORY)) {
 			if (due.length >= limit) break;
-			if ((await this.db.jobs.get(`history:${exchange}:${symbol}`)) !== today) due.push(symbol);
+			if (options.skip?.has(symbol)) continue;
+			if (options.force || !(await this.attemptBlocked(exchange, symbol, now))) due.push(symbol);
 		}
 		// Coins backfilled before candles were available get one try at OHLC history.
 		if (exchange === "CRYPTO") {
 			for (const symbol of await this.db.market.closeOnlyHistory(exchange, MIN_HISTORY)) {
 				if (due.length >= limit) break;
-				if (due.includes(symbol) || (await this.db.jobs.get(`ohlc:${exchange}:${symbol}`))) continue;
+				if (due.includes(symbol) || options.skip?.has(symbol)) continue;
+				if (!options.force && (await this.db.jobs.get(`ohlc:${exchange}:${symbol}`))) continue;
 				await this.db.jobs.set(`ohlc:${exchange}:${symbol}`, today);
 				due.push(symbol);
 			}
 		}
-		if (due.length === 0) return 0;
+		if (due.length === 0) return { tried: [], loaded: 0 };
+		for (const symbol of due) options.skip?.add(symbol);
 		// CoinGecko's keyless tier allows only a few calls a minute.
 		const concurrency = options.concurrency ?? (exchange === "CRYPTO" ? 1 : 3);
 		const loaded = await mapLimit(due, concurrency, async (symbol) => {
@@ -202,14 +235,25 @@ export class MarketService {
 				await this.loadHistory(symbol, { exchange });
 				return true;
 			} catch (err) {
-				await this.db.jobs.set(`history:${exchange}:${symbol}`, today);
+				await this.db.jobs.set(
+					`history:${exchange}:${symbol}`,
+					isNotFound(err) ? today : `${RETRY_PREFIX}${new Date(Date.now() + RETRY_AFTER_MS).toISOString()}`,
+				);
 				logger.debug("backfill failed", { exchange, symbol, error: errorMessage(err) });
 				return false;
 			}
 		});
 		const count = loaded.filter(Boolean).length;
 		logger.info(`backfilled history for ${count}/${due.length} ${exchange} symbols`);
-		return count;
+		return { tried: due, loaded: count };
+	}
+
+	/** Tried successfully or definitively not found today, or failed within the last `RETRY_AFTER_MS`. */
+	private async attemptBlocked(exchange: Exchange, symbol: string, now: Date): Promise<boolean> {
+		const marker = await this.db.jobs.get(`history:${exchange}:${symbol}`);
+		if (!marker) return false;
+		if (marker.startsWith(RETRY_PREFIX)) return marker.slice(RETRY_PREFIX.length) > now.toISOString();
+		return marker === isoDate(now);
 	}
 
 	/** Markets to try for a bare ticker: ones we already know it on first, then NGX, US, crypto. */

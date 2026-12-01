@@ -347,6 +347,17 @@ describe("HTTP API (cloud mode)", () => {
 		member = cookieOf(res);
 		assert.equal((await call("/api/admin/sync", { cookie: member, body: {} })).status, 403);
 		assert.equal((await call("/api/admin/overview", { cookie: owner })).status, 200);
+		// Price-history backfill: admins only.
+		assert.equal((await call("/api/admin/history?exchange=NGX", { cookie: member })).status, 403);
+		assert.equal(
+			(await call("/api/admin/history/backfill", { cookie: member, body: { exchange: "NGX" } })).status,
+			403,
+		);
+		const history = await json<{ coverage: { total: number; thin: number }; job: { state: string } }>(
+			await call("/api/admin/history?exchange=NGX", { cookie: owner }),
+		);
+		assert.ok(history.coverage.total >= 2);
+		assert.equal(history.job.state, "idle");
 		const theirs = await json<unknown[]>(await call("/api/alerts", { cookie: member }));
 		assert.equal(theirs.length, 0);
 		const ownerAlert = (await json<{ id: number }[]>(await call("/api/alerts", { cookie: owner })))[0];

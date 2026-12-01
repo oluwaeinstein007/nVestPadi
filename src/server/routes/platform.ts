@@ -101,6 +101,24 @@ export function platformRoutes(r: Router, app: App) {
 		},
 		{ access: "admin", limit: heavy },
 	);
+	// Price history: how much each market has, and a background backfill with progress (it takes minutes).
+	r.get(
+		"/api/admin/history",
+		async (ctx) => ({
+			coverage: await app.market.coverage(exchangeSchema.parse(ctx.query.get("exchange") ?? "NGX")),
+			job: app.backfill.current(),
+		}),
+		{ access: "admin" },
+	);
+	r.post(
+		"/api/admin/history/backfill",
+		async (ctx) => {
+			const b = z.object({ exchange: exchangeSchema, force: z.boolean().optional() }).parse(ctx.body ?? {});
+			return app.backfill.start(b.exchange, { force: b.force });
+		},
+		{ access: "admin", limit: heavy },
+	);
+	r.post("/api/admin/history/stop", () => app.backfill.stop(), { access: "admin", limit: heavy });
 	r.get(
 		"/api/admin/overview",
 		async () => {

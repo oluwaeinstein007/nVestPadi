@@ -1,5 +1,12 @@
 # Upgrading
 
+## v3.10 → v3.11 (backfill from the dashboard)
+
+No migration.
+
+- **Admin Price history card** on the dashboard with a background backfill, progress bar and Stop; `GET /api/admin/history`, `POST /api/admin/history/backfill` (`{ exchange, force? }`) and `POST /api/admin/history/stop`.
+- **Backfill no longer locks stocks out for the day after an outage.** A history fetch that failed for a reason other than "not found" is retried after 30 minutes (it used to wait until the next day, so a run from an unreachable network blocked a later run from a good one). Markers already written by older versions still apply until midnight: use **Retry all**, or `nvest sync ngx --backfill --retry`.
+
 ## v3.9 → v3.10 (US dividends, crypto staking, dashboard refresh)
 
 Migrates automatically (SQLite schema 11, PostgreSQL 9): new table `listed_dividends`.
