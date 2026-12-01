@@ -52,12 +52,24 @@ const byTicker = new Map<string, Purchase[]>();
 for (const p of purchases) byTicker.set(p.ticker, [...(byTicker.get(p.ticker) ?? []), p]);
 for (const ps of byTicker.values()) ps.sort((a, b) => a.filed.localeCompare(b.filed));
 
+/**
+ * Yahoo's history for small caps has zero prices and unadjusted splits in places; one such series makes random-entry
+ * returns infinite. Drop any series with a non-positive close or a one-day move beyond 3× / ¼× (applies equally to
+ * signals and the baseline, and never looks at insider trades).
+ */
+const clean = (bars: PriceBar[]) =>
+	bars.every(
+		(b, i) =>
+			b.close > 0 &&
+			(i === 0 || (b.close / (bars[i - 1] as PriceBar).close < 3 && b.close / (bars[i - 1] as PriceBar).close > 0.25)),
+	);
+
 const histories = new Map<string, PriceBar[]>();
 for (const t of byTicker.keys()) {
 	const f = `${DIR}/insider-prices/${t}.json`;
 	if (!existsSync(f)) continue;
 	const bars = JSON.parse(readFileSync(f, "utf8")) as PriceBar[];
-	if (bars.length > 300) histories.set(t, bars);
+	if (bars.length > 300 && clean(bars)) histories.set(t, bars);
 }
 console.log(`${purchases.length} purchases, ${byTicker.size} tickers, ${histories.size} with usable prices`);
 
