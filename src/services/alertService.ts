@@ -3,7 +3,8 @@
  * each owner's channels. Alerts are one-shot: once triggered they stay in the
  * list (with the trigger value) until deleted or re-armed.
  */
-import { MIN_TRADES, analyzeSignals } from "../analysis/signals.js";
+import { analyzeStored } from "../analysis/signalContext.js";
+import { MIN_TRADES } from "../analysis/signals.js";
 import { rsi, sma } from "../analysis/technicalAnalysis.js";
 import type { AppMode } from "../config.js";
 import { NotFoundError, PlanLimitError, ValidationError } from "../lib/errors.js";
@@ -128,7 +129,9 @@ export class AlertService {
 	private async describe(alert: AlertRow, value: number): Promise<string> {
 		const quote = await this.db.market.latestQuote(alert.exchange, alert.symbol);
 		if (alert.condition === "signal-buy" || alert.condition === "signal-sell") {
-			const call = analyzeSignals(await this.db.market.history(alert.exchange, alert.symbol, 730)).call;
+			const call = (
+				await analyzeStored(this.db, alert.exchange, await this.db.market.history(alert.exchange, alert.symbol, 730))
+			).call;
 			const p = call?.plan;
 			const levels = p
 				? p.side === "BUY"
@@ -190,7 +193,9 @@ export class AlertService {
 			}
 			case "signal-buy":
 			case "signal-sell": {
-				const call = analyzeSignals(await this.db.market.history(alert.exchange, alert.symbol, 730)).call;
+				const call = (
+					await analyzeStored(this.db, alert.exchange, await this.db.market.history(alert.exchange, alert.symbol, 730))
+				).call;
 				if (!call || call.side !== (alert.condition === "signal-buy" ? "BUY" : "SELL")) return null;
 				const rate = call.track.winRate ?? 0;
 				// A minimum success rate only means something with enough past signals behind it.

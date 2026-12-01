@@ -4,6 +4,7 @@ import { round } from "../lib/util.js";
  * horizons, 52-week range, key indicators, trend and a plain-English summary.
  */
 import type { PriceBar, Security } from "../markets/types.js";
+import { type SignalContext, ruleFor } from "./rules.js";
 import { type BacktestTrade, type SignalAnalysis, analyzeSignals, describeTrack } from "./signals.js";
 import * as ta from "./technicalAnalysis.js";
 
@@ -47,7 +48,7 @@ const last = (series: number[]): number | null => {
 };
 const r2 = (v: number | null) => (v === null ? null : round(v, 2));
 
-export function buildReport(security: Security, bars: PriceBar[]): SecurityReport {
+export function buildReport(security: Security, bars: PriceBar[], context: SignalContext = {}): SecurityReport {
 	if (bars.length === 0) throw new Error(`No price history for ${security.symbol}`);
 
 	const closes = bars.map((b) => b.close);
@@ -109,7 +110,7 @@ export function buildReport(security: Security, bars: PriceBar[]): SecurityRepor
 	const lastSignal = rawSignals[rawSignals.length - 1];
 	// Only surface a signal if it fired in the last 5 sessions.
 	const signal = lastSignal && lastSignal.index >= bars.length - 5 ? lastSignal : null;
-	const signals = analyzeSignals(bars);
+	const signals = analyzeSignals(bars, { rule: ruleFor(security.exchange), context });
 
 	const report: SecurityReport = {
 		security,

@@ -116,7 +116,7 @@ describe("signal ledger", () => {
 		);
 		assert.ok(report.calibration.brier !== null);
 		// The live outcome now feeds the confidence of future signals.
-		assert.deepEqual((await db.signals.outcomes("NGX", report.rule)).BUY, { wins: 1, trades: 1 });
+		assert.deepEqual((await db.signals.outcomes("NGX", report.rules.NGX?.id ?? "")).BUY, { wins: 1, trades: 1 });
 		await db.close();
 	});
 
@@ -143,9 +143,21 @@ describe("signal ledger", () => {
 		const start = new Date(Date.now() - closes.length * 86_400_000).toISOString().slice(0, 10);
 		const db = await memoryDb();
 		await db.market.upsertSecurities([security("BTC", "Bitcoin", null, "CRYPTO")]);
-		await db.market.upsertPrices(makeBars("BTC", closes, "CRYPTO", start));
+		const bars = makeBars("BTC", closes, "CRYPTO", start);
+		await db.market.upsertPrices(bars);
+		// Crypto signals come from futures funding: steady, then a plunge on the last finished day.
+		await db.events.upsert(
+			bars.map((b, i) => ({
+				exchange: "CRYPTO" as const,
+				symbol: "BTC",
+				kind: "funding" as const,
+				date: b.date,
+				value: i === bars.length - 1 ? -0.1 : 0.03,
+			})),
+		);
 		const ledger = new SignalLedger(db);
 		await ledger.update("CRYPTO");
+		assert.equal((await db.signals.list()).length, 1);
 		// The next bar is dated today: no entry yet.
 		await db.market.upsertPrices(makeBars("BTC", breakoutSeries([1.03]), "CRYPTO", start));
 		await ledger.update("CRYPTO");
