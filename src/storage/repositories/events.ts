@@ -20,10 +20,16 @@ export interface MarketEvent {
 export class EventRepository {
 	constructor(private readonly db: Database) {}
 
+	/** Insert or update; with the same key given twice, the last one wins. */
 	async upsert(events: MarketEvent[]): Promise<void> {
-		if (!events.length) return;
+		// PostgreSQL refuses to update one row twice in a single statement (SQLite allows it), so collapse duplicates
+		// first: the same insider purchase often arrives from two sources.
+		const unique = [
+			...new Map(events.map((e) => [`${e.exchange}|${e.symbol}|${e.kind}|${e.date}|${e.detail ?? ""}`, e])).values(),
+		];
+		if (!unique.length) return;
 		await this.db.transaction(async () => {
-			for (const batch of slices(events, 100)) {
+			for (const batch of slices(unique, 100)) {
 				await this.db.run(
 					`INSERT INTO market_events (exchange, symbol, kind, date, detail, value) VALUES ${valuesList(batch.length, 6)}
 					 ON CONFLICT (exchange, symbol, kind, date, detail) DO UPDATE SET value = excluded.value`,
