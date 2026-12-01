@@ -9,6 +9,7 @@ import { PostgresDriver } from "./postgresDriver.js";
 import { AlertRepository } from "./repositories/alerts.js";
 import { CommunityRepository } from "./repositories/community.js";
 import { DisclosureRepository } from "./repositories/disclosures.js";
+import { ListedDividendRepository } from "./repositories/listedDividends.js";
 import { EventRepository } from "./repositories/events.js";
 import { HoldingsRepository } from "./repositories/holdings.js";
 import { JobStateRepository } from "./repositories/jobState.js";
@@ -38,6 +39,7 @@ export class Database {
 	readonly community = new CommunityRepository(this);
 	readonly news = new NewsRepository(this);
 	readonly events = new EventRepository(this);
+	readonly listedDividends = new ListedDividendRepository(this);
 	private closed = false;
 
 	private constructor(private readonly driver: SqlDriver) {}

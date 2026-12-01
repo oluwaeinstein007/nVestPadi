@@ -1,7 +1,7 @@
 /** Market data, screener, security detail, watchlist and alerts. */
 import { z } from "zod";
 import { costsFor, roundTripPct } from "../../analysis/costs.js";
-import { SETTLEMENT_DAYS, dividendCalendar, dividendSummary } from "../../analysis/dividends.js";
+import { dividendCalendar, dividendSummary, settlementDays } from "../../analysis/dividends.js";
 import {
 	HINDSIGHT_WINDOWS,
 	SCAN_SORTS,
@@ -238,14 +238,18 @@ export function marketRoutes(r: Router, app: App) {
 		return app.sizing.size(q);
 	});
 
-	// -- Dividends and filings (NGX) ----------------------------------------------------
+	// -- Dividends (NGX notices, US ex-dividend calendar), crypto staking yields, and NGX filings -------------------------
 	r.get("/api/dividends", ({ query }) => {
 		const exchange = exchangeSchema.parse(query.get("exchange") ?? "NGX");
-		return dividendCalendar(app.db, exchange).then((events) => ({ events, settlementDays: SETTLEMENT_DAYS }));
+		return dividendCalendar(app.db, exchange).then((events) => ({ events, settlementDays: settlementDays(exchange) }));
 	});
-	r.get("/api/securities/:exchange/:symbol/dividends", (ctx) =>
-		dividendSummary(app.db, exchangeSchema.parse(ctx.params.exchange), (ctx.params.symbol as string).toUpperCase()),
-	);
+	r.get("/api/staking", async () => ({ yields: await app.payouts.stakingYields() }));
+	r.get("/api/securities/:exchange/:symbol/dividends", async (ctx) => {
+		const exchange = exchangeSchema.parse(ctx.params.exchange);
+		const symbol = (ctx.params.symbol as string).toUpperCase();
+		if (exchange === "US") await app.payouts.ensureHistory(symbol);
+		return dividendSummary(app.db, exchange, symbol);
+	});
 	r.get("/api/securities/:exchange/:symbol/filings", (ctx) =>
 		app.db.disclosures.forSymbol(
 			exchangeSchema.parse(ctx.params.exchange),
