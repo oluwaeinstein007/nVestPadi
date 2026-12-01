@@ -181,11 +181,10 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 			if (results.some((r) => r.exchange === "CRYPTO")) {
 				await funding.sync().catch((err) => logger.warn("crypto funding sync failed", { error: errorMessage(err) }));
 			}
-			// The US insider rule reads insider purchases: refreshed at most every few hours.
+			// The US insider rule reads insider purchases: refreshed at most every few hours, in the background (a first
+			// run with SEC EDGAR reads hundreds of filings and takes minutes; the next scan picks the new data up).
 			if (results.some((r) => r.exchange === "US")) {
-				await insiders
-					.sync()
-					.catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
+				void insiders.sync().catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
 			}
 			// The US dividend calendar is a few dozen small requests: refresh it in the background, at most every few hours.
 			if (results.some((r) => r.exchange === "US")) {
