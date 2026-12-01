@@ -911,6 +911,7 @@ const dividendAmount = (d) => `${d.currency === "NGN" ? "₦" : "$"}${fmtPrice(d
 async function loadDividends() {
 	const card = $("#dividends-card");
 	card.hidden = state.exchange !== "NGX";
+	$("#jump-dividends").hidden = card.hidden;
 	if (card.hidden) return;
 	const { events } = await api("/api/dividends?exchange=NGX");
 	// Still possible to qualify first (soonest deadline first), then announced or awaiting payment.
