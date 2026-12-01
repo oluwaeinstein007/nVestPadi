@@ -247,4 +247,51 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	`
 	ALTER TABLE disclosures ADD COLUMN transcribed_at TEXT;
 	`,
+
+	// 5 — v3.7: per-stock community (SQLite migration 7)
+	`
+	CREATE TABLE posts (
+		id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		exchange   TEXT NOT NULL,
+		symbol     TEXT NOT NULL,
+		stance     TEXT NOT NULL DEFAULT 'neutral' CHECK (stance IN ('bullish', 'bearish', 'neutral')),
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_posts_symbol ON posts (exchange, symbol, created_at);
+	CREATE INDEX idx_posts_created ON posts (created_at);
+	CREATE INDEX idx_posts_user ON posts (user_id, created_at);
+
+	CREATE TABLE comments (
+		id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		body       TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		hidden_at  TEXT
+	);
+	CREATE INDEX idx_comments_post ON comments (post_id, created_at);
+	CREATE INDEX idx_comments_user ON comments (user_id, created_at);
+
+	CREATE TABLE post_likes (
+		post_id    INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		created_at TEXT NOT NULL DEFAULT (${NOW}),
+		PRIMARY KEY (post_id, user_id)
+	);
+
+	CREATE TABLE reports (
+		id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		kind        TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+		target_id   INTEGER NOT NULL,
+		user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		reason      TEXT,
+		created_at  TEXT NOT NULL DEFAULT (${NOW}),
+		resolved_at TEXT,
+		UNIQUE (kind, target_id, user_id)
+	);
+	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
+	`,
 ];

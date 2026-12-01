@@ -30,6 +30,7 @@ import {
 import { Router, authorize } from "./router.js";
 import { accountRoutes } from "./routes/account.js";
 import { authRoutes } from "./routes/auth.js";
+import { communityRoutes } from "./routes/community.js";
 import { integrationRoutes } from "./routes/integrations.js";
 import { marketRoutes } from "./routes/market.js";
 import { platformRoutes } from "./routes/platform.js";
@@ -43,6 +44,7 @@ export function createRequestHandler(app: App) {
 	const router = new Router();
 	authRoutes(router, app);
 	accountRoutes(router, app);
+	communityRoutes(router, app);
 	marketRoutes(router, app);
 	platformRoutes(router, app);
 	integrationRoutes(router, app);

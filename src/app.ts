@@ -14,6 +14,7 @@ import { AlertService, type TriggeredAlert } from "./services/alertService.js";
 import { AuthService } from "./services/authService.js";
 import { BillingService } from "./services/billingService.js";
 import { BotService } from "./services/botService.js";
+import { CommunityService } from "./services/communityService.js";
 import { DigestService } from "./services/digestService.js";
 import { DisclosureService } from "./services/disclosureService.js";
 import { InsightService } from "./services/insightService.js";
@@ -53,6 +54,8 @@ export interface App {
 	sizing: SizingService;
 	/** NGX filings and dividends. */
 	disclosures: DisclosureService;
+	/** Per-stock discussion: posts, comments, likes. */
+	community: CommunityService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -108,6 +111,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const ledger = new SignalLedger(db);
 	const sizing = new SizingService(db, market);
 	const disclosures = new DisclosureService(db, ai, (user) => accounts.meterAiQuestion(user));
+	const community = new CommunityService(db, config.mode);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -132,6 +136,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		ledger,
 		sizing,
 		disclosures,
+		community,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,

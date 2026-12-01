@@ -7,6 +7,7 @@ import type { DatabaseConfig } from "../config.js";
 import type { Dialect, Param, Row, SqlDriver } from "./driver.js";
 import { PostgresDriver } from "./postgresDriver.js";
 import { AlertRepository } from "./repositories/alerts.js";
+import { CommunityRepository } from "./repositories/community.js";
 import { DisclosureRepository } from "./repositories/disclosures.js";
 import { HoldingsRepository } from "./repositories/holdings.js";
 import { JobStateRepository } from "./repositories/jobState.js";
@@ -32,6 +33,7 @@ export class Database {
 	readonly jobs = new JobStateRepository(this);
 	readonly signals = new SignalLogRepository(this);
 	readonly disclosures = new DisclosureRepository(this);
+	readonly community = new CommunityRepository(this);
 	private closed = false;
 
 	private constructor(private readonly driver: SqlDriver) {}
