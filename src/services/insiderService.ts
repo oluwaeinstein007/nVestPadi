@@ -108,19 +108,19 @@ export class InsiderService {
 			}
 		}
 
-		await this.db.events.upsert(
-			found
-				.filter((p) => p.value >= MIN_VALUE && p.filed)
-				.map((p) => ({
-					exchange: "US" as const,
-					symbol: p.symbol,
-					kind: "insider_buy" as const,
-					date: p.filed,
-					detail: insiderDetail({ insider: p.insider, traded: p.traded, title: role(p.title) }),
-					value: p.value,
-				})),
-		);
-		result.stored = found.length;
+		const rows = found
+			.filter((p) => p.value >= MIN_VALUE && p.filed)
+			.map((p) => ({
+				exchange: "US" as const,
+				symbol: p.symbol,
+				kind: "insider_buy" as const,
+				date: p.filed,
+				detail: insiderDetail({ insider: p.insider, traded: p.traded, title: role(p.title) }),
+				value: p.value,
+			}));
+		await this.db.events.upsert(rows);
+		// Distinct purchases saved (both sources often report the same one).
+		result.stored = new Set(rows.map((r) => `${r.symbol}|${r.date}|${r.detail}`)).size;
 		// Move the window on once the stretch is covered: by OpenInsider in full, or (after the first run's backfill) by
 		// EDGAR. Otherwise the same stretch is fetched again next time; rows already stored are just overwritten.
 		const covered = openInsiderComplete || (through !== null && result.sec !== null);

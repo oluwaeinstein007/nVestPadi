@@ -169,6 +169,7 @@ describe("insider sync", () => {
 		const r = await service.sync(new Date("2026-12-01T12:00:00Z"));
 		assert.equal(r.openInsider, calls.length, "one tracked purchase per quarter page");
 		assert.equal(r.sec, 1);
+		assert.equal(r.stored, 1, "the same purchase from both sources counts once");
 		assert.ok(calls.length >= 8, "first run backfills about two years, a quarter at a time");
 		const rows = await db.events.series("US", "ACME", "insider_buy");
 		assert.equal(rows.length, 1, "OpenInsider's 'CEO' and EDGAR's 'Chief Executive Officer' are one purchase");
