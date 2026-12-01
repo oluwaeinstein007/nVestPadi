@@ -14,12 +14,14 @@ import { type DividendEvent, dividendCalendar, dividendSummary } from "../analys
 import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
+import { TONE_THRESHOLD } from "../analysis/sentiment.js";
 import type { App } from "../app.js";
 import { hashToken, randomToken } from "../lib/crypto.js";
 import { AppError, FeatureUnavailableError, RateLimitError } from "../lib/errors.js";
 import { errorMessage, logger } from "../lib/logger.js";
 import { rateLimiter } from "../lib/rateLimit.js";
 import { EXCHANGES, type Exchange, MARKET_NAMES, parseExchange } from "../markets/types.js";
+import type { NewsItem } from "../storage/repositories/news.js";
 import type { User } from "../storage/repositories/users.js";
 import { money, pct } from "./digestService.js";
 
@@ -70,6 +72,11 @@ export const BOT_COMMANDS: BotCommand[] = [
 		arg: { name: "symbol", description: "optional, e.g. ZENITHBANK", required: false },
 	},
 	{
+		name: "news",
+		description: "Latest headlines for a ticker, or for a market, with a rough tone",
+		arg: { name: "symbol", description: "optional: GTCO, AAPL, BTC, or ngx / us / crypto", required: false },
+	},
+	{
 		name: "hindsight",
 		description: "Best trade and worst fall in hindsight, and what a price you paid captured",
 		arg: { name: "args", description: "symbol [price paid], e.g. GTCO 52.5", required: true },
@@ -103,6 +110,12 @@ export const BOT_COMMANDS: BotCommand[] = [
 ];
 
 const LINK_TTL_SECONDS = 15 * 60;
+
+/** "ngx" / "US" / "crypto" → the market; anything else (a ticker) → undefined. */
+function parseExchangeLoose(value: string): Exchange | undefined {
+	const upper = value.toUpperCase();
+	return (EXCHANGES as readonly string[]).includes(upper) ? (upper as Exchange) : undefined;
+}
 
 export class BotService {
 	private readonly publicAsk = rateLimiter(5, 60 * 60_000, "This chat has used its 5 questions for the hour.");
@@ -157,6 +170,8 @@ export class BotService {
 				return this.signals(arg, ctx);
 			case "dividends":
 				return this.dividends(arg.trim().toUpperCase());
+			case "news":
+				return this.news(arg, ctx);
 			case "hindsight":
 				return this.hindsight(arg);
 			case "size":
@@ -352,6 +367,32 @@ export class BotService {
 			...(open.length ? open.map((d) => `🟢 **${d.symbol}** ${line(d)}`) : ["None open right now."]),
 			"",
 			"Buy by = 2 trading days before qualification (T+2), holidays not counted: confirm with your broker. /dividends SYMBOL for one stock.",
+		].join("\n");
+	}
+
+	/** "/news GTCO" for one security, "/news" or "/news us" for a market's headlines. */
+	private async news(arg: string, ctx: BotContext): Promise<string> {
+		const text = arg.trim();
+		const market = parseExchangeLoose(text);
+		let items: NewsItem[];
+		let title: string;
+		if (text && !market) {
+			const t = await this.app.market.resolve(text);
+			items = await this.app.news.forSecurity(t.exchange, t.symbol, 5);
+			title = `${t.symbol} news`;
+		} else {
+			const exchange = market ?? ctx.user?.defaultExchange ?? "NGX";
+			items = await this.app.db.news.list({ market: exchange, limit: 6 });
+			title = `${MARKET_NAMES[exchange]} news`;
+		}
+		if (!items.length)
+			return `**${title}**\nNo recent headlines yet. News is collected every 20 minutes while the server runs.`;
+		const dot = (score: number) => (score >= TONE_THRESHOLD ? "🟢" : score <= -TONE_THRESHOLD ? "🔴" : "⚪");
+		return [
+			`**${title}**`,
+			...items.map((i) => `${dot(i.sentiment)} ${i.title}\n${i.source} · ${i.publishedAt.slice(0, 10)} · ${i.url}`),
+			"",
+			"The dot is a rough reading of the headline's wording, not advice.",
 		].join("\n");
 	}
 
