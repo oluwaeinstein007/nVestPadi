@@ -92,7 +92,11 @@ for (const [vname, pick] of Object.entries(VARIANTS)) {
 		for (const [ticker, bars] of histories) {
 			const dates = pick(byTicker.get(ticker) as Purchase[]);
 			if (!dates.length) continue;
-			const a = analyzeSignals(bars, { strategy: strategyFor(bars, dates), ...exits, maxTrades: Number.POSITIVE_INFINITY });
+			const a = analyzeSignals(bars, {
+				strategy: strategyFor(bars, dates),
+				...exits,
+				maxTrades: Number.POSITIVE_INFINITY,
+			});
 			trades.push(...a.trades.filter((t) => t.side === "BUY"));
 			random.push(...a.baseline.BUY);
 		}
