@@ -3033,3 +3033,10 @@ html {
 .naira-table td {
 	font-variant-numeric: tabular-nums;
 }
+.d-brokers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	margin: 0 0 12px;
+}

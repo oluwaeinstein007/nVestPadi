@@ -548,7 +548,7 @@ function nairaSection(windows, currency) {
 		<p class="muted small hs-note">Before costs and taxes. ${naira ? "Dollars" : "Naira"} use the USD/NGN rate at each end; inflation is Nigeria's headline CPI; the T-bill is the one of matching tenor auctioned before the window began.</p>`;
 }
 
-function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight, edge, naira }) {
+function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight, edge, naira, brokers }) {
 	const s = r.security;
 	const i = r.indicators;
 	const cur = s.currency === "NGN" ? "₦" : s.currency === "USD" ? "$" : `${s.currency} `;
@@ -586,6 +586,11 @@ function renderSecurity({ report: r, history, watched, confidence, outlook, hind
 			<button class="btn" type="button" id="d-hold">+ Portfolio</button>
 			<button class="btn" type="button" id="d-ask">Ask AI about ${esc(s.symbol)}</button>
 		</div>
+		${
+			brokers?.length
+				? `<p class="d-brokers small">${brokers.map((b) => `<a class="btn" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer nofollow">Trade on ${esc(b.name)} ↗</a>`).join("")}<span class="muted">Opens the broker's site; nVestPadi isn't a broker, and these may be referral links.</span></p>`
+				: ""
+		}
 		<div class="chart-bar">
 			<div class="tabs ranges" role="tablist" aria-label="Chart range">${ranges
 				.map((k) => `<button role="tab" type="button" data-range="${k}" aria-selected="${k === range}">${k}</button>`)

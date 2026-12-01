@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ConfigError, DEFAULT_US_SYMBOLS, describeDatabase, parseConfig } from "../src/config.js";
+import { brokerLinksFor, parseBrokerLinks } from "../src/lib/brokers.js";
 
 describe("config", () => {
 	it("limits news to the feeds named in NEWS_SOURCES and warns about unknown ones", () => {
@@ -110,5 +111,33 @@ describe("config", () => {
 		const c = parseConfig({ DATABASE_PATH: "postgres://app:pw@db.example.com/nvp" });
 		assert.equal(c.database.kind, "postgres");
 		assert.match(c.warnings[0] ?? "", /move it to DATABASE_URL/);
+	});
+});
+
+describe("broker links", () => {
+	it("reads operator-set links per market and fills in the ticker", () => {
+		const links = parseBrokerLinks(
+			"Bamboo|US,NGX|https://example.com/stocks/{symbol}; Trove | us | https://trove.example/s/{symbol}?ref=nvest",
+		);
+		assert.deepEqual(
+			links.map((l) => [l.name, l.exchanges]),
+			[
+				["Bamboo", ["US", "NGX"]],
+				["Trove", ["US"]],
+			],
+		);
+		assert.deepEqual(brokerLinksFor(links, "NGX", "GTCO"), [
+			{ name: "Bamboo", url: "https://example.com/stocks/GTCO" },
+		]);
+		assert.equal(brokerLinksFor(links, "US", "BRK.B")[1]?.url, "https://trove.example/s/BRK.B?ref=nvest");
+		assert.deepEqual(parseBrokerLinks(undefined), [], "none by default");
+	});
+
+	it("rejects links it can't use, with the reason", () => {
+		assert.throws(() => parseBrokerLinks("Bamboo|US|http://example.com/{symbol}"), /https/);
+		assert.throws(() => parseBrokerLinks("Bamboo|LSE|https://example.com/{symbol}"), /unknown markets \(LSE\)/);
+		assert.throws(() => parseBrokerLinks("Bamboo|US|https://example.com/stocks"), /\{symbol\}/);
+		assert.throws(() => parseBrokerLinks("Bamboo|https://example.com/{symbol}"), /wrong shape/);
+		assert.throws(() => parseConfig({ BROKER_LINKS: "x|US|javascript:alert(1){symbol}" }), /BROKER_LINKS/);
 	});
 });

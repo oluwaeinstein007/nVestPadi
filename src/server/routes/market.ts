@@ -18,6 +18,7 @@ import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
 import { type SignalRule, ruleById, ruleFor, rulesFor } from "../../analysis/rules.js";
 import { MIN_TRADES } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
+import { brokerLinksFor } from "../../lib/brokers.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { rateLimiter } from "../../lib/rateLimit.js";
 import { EXCHANGES, type Exchange } from "../../markets/types.js";
@@ -153,7 +154,8 @@ export function marketRoutes(r: Router, app: App) {
 			windows: hindsightWindows(history, costs, hindsightWindowsFor(exchange)),
 			range: rangeVersusTrade(history.slice(-(windowSessions(exchange, "1Y") as number))),
 		};
-		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge, naira };
+		const brokers = brokerLinksFor(app.config.brokerLinks, exchange, report.security.symbol);
+		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge, naira, brokers };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------

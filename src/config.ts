@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { type CostTable, parseCosts } from "./analysis/costs.js";
+import { type BrokerLink, parseBrokerLinks } from "./lib/brokers.js";
 /**
  * Application configuration — the single place that reads `process.env`.
  *
@@ -92,6 +93,8 @@ export interface Config {
 	secUserAgent: string | null;
 	/** Trading costs (buy/sell % per market) that success rates are measured after. */
 	costs: CostTable;
+	/** "Trade on …" links shown on a stock's panel (BROKER_LINKS); none by default. */
+	brokerLinks: BrokerLink[];
 	/** Non-fatal problems, e.g. variables from older versions that are now ignored. */
 	warnings: string[];
 }
@@ -209,6 +212,8 @@ const EnvSchema = z
 			.optional(),
 		/** Buy/sell trading costs in %, e.g. "NGX=1.48/1.8,US=0.25/0.25" (see analysis/costs.ts). */
 		TRADING_COSTS: z.string().optional(),
+		/** "Name|NGX,US|https://…{symbol}" entries separated by ";" (see lib/brokers.ts). */
+		BROKER_LINKS: z.string().optional(),
 	})
 	.superRefine((env, ctx) => {
 		if (env.AI_PROVIDER && !env.AI_API_KEY) {
@@ -392,6 +397,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 		coingeckoApiKey: env.COINGECKO_API_KEY ?? null,
 		secUserAgent: env.SEC_USER_AGENT ?? null,
 		costs: parseCosts(env.TRADING_COSTS),
+		brokerLinks: parseBrokerLinks(env.BROKER_LINKS),
 		warnings,
 	};
 }
