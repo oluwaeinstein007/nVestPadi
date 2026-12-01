@@ -224,7 +224,7 @@ export function renderChart(container, allBars, opts = {}) {
 				<line class="bt-line" x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}"/>
 				<circle class="bt-dot buy" cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="3.5"/>
 				<circle class="bt-dot sell" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.5"/>
-				<text class="bt-label" x="${(sx + (end === "end" ? -7 : 7)).toFixed(1)}" y="${(sy - 7).toFixed(1)}" text-anchor="${end}">+${best.pct.toFixed(0)}%</text>`;
+				<text class="bt-label" x="${(sx + (end === "end" ? -7 : 7)).toFixed(1)}" y="${(sy - 7 < pad.t + 8 ? sy + 17 : sy - 7).toFixed(1)}" text-anchor="${end}">+${best.pct.toFixed(0)}%</text>`;
 		}
 	}
 

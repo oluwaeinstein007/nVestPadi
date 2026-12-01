@@ -75,7 +75,7 @@ export function mountExplainer(box, bars, cur = "") {
 			const [bx, by, sx, sy] = [x(f.best.buy), y(closes[f.best.buy]), x(f.best.sell), y(closes[f.best.sell])];
 			best = `<line class="ex-best" x1="${bx}" y1="${by}" x2="${sx}" y2="${sy}"/>
 				<circle class="ex-dot best" cx="${sx}" cy="${sy}" r="4"/>
-				<text x="${sx + (sx > W - 60 ? -8 : 8)}" y="${sy - 8}" text-anchor="${sx > W - 60 ? "end" : "start"}" font-size="12" font-weight="700" fill="var(--chart-2)">+${f.best.pct.toFixed(0)}%</text>`;
+				<text x="${sx + (sx > W - 60 ? -8 : 8)}" y="${sy - 8 < PAD.t ? sy + 18 : sy - 8}" text-anchor="${sx > W - 60 ? "end" : "start"}" font-size="12" font-weight="700" fill="var(--chart-2)">+${f.best.pct.toFixed(0)}%</text>`;
 		}
 		$("#ex-svg", box).innerHTML = `<path class="ex-line" d="${line}"/><path class="ex-low" d="${lowPath}"/>${best}
 			<circle class="ex-dot low" cx="${x(f.low)}" cy="${y(closes[f.low])}" r="4"/>
