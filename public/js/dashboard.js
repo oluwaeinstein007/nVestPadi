@@ -522,7 +522,33 @@ function liveLabel(q) {
 	return { cls: "closed", text: "Market closed", title: `Showing the last close · ${q.session}` };
 }
 
-function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight, edge }) {
+/** The stock's windows in naira, in dollars, after inflation and against a T-bill (see analysis/naira.ts). */
+function nairaSection(windows, currency) {
+	if (!windows?.length)
+		return '<p class="muted small">Needs about three months of price history and the naira data (exchange rate, inflation, T-bills).</p>';
+	const naira = currency === "NGN";
+	const cell = (v) =>
+		v == null ? '<span class="muted">—</span>' : `<b class="${v >= 0 ? "up" : "down"}">${signed(v)}</b>`;
+	const rows = windows
+		.map(
+			(
+				w,
+			) => `<tr><th scope="row">${esc(w.label)}</th><td>${cell(w.localPct)}</td><td>${cell(w.convertedPct)}</td><td>${cell(w.realPct)}</td>
+				<td>${w.tbill ? `${signed(w.tbill.returnPct)}<small>${w.tbill.tenor}-day bill at ${w.tbill.rate}%</small>` : '<span class="muted">—</span>'}</td>
+				<td>${w.vsTbillPts == null ? '<span class="muted">—</span>' : `<b class="${w.vsTbillPts >= 0 ? "up" : "down"}">${w.vsTbillPts > 0 ? "+" : ""}${w.vsTbillPts} pts</b>`}</td></tr>`,
+		)
+		.join("");
+	const y = windows.at(-1);
+	const verdict =
+		y.realPct == null
+			? ""
+			: `<p class="small hs-note">Over the last ${esc(y.label === "1Y" ? "year" : y.label)}, ${y.realPct >= 0 ? "it kept ahead of" : "it lost buying power against"} Nigerian inflation (${signed(y.inflationPct)})${y.vsTbillPts == null ? "" : ` and ${y.vsTbillPts >= 0 ? "beat" : "trailed"} a risk-free T-bill`}.</p>`;
+	return `<table class="hs-table naira-table"><thead><tr><th>Window</th><th>${naira ? "In naira" : "In dollars"}</th><th>${naira ? "In dollars" : "In naira"}</th><th>After inflation</th><th>T-bill</th><th>vs T-bill</th></tr></thead><tbody>${rows}</tbody></table>
+		${verdict}
+		<p class="muted small hs-note">Before costs and taxes. ${naira ? "Dollars" : "Naira"} use the USD/NGN rate at each end; inflation is Nigeria's headline CPI; the T-bill is the one of matching tenor auctioned before the window began.</p>`;
+}
+
+function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight, edge, naira }) {
 	const s = r.security;
 	const i = r.indicators;
 	const cur = s.currency === "NGN" ? "₦" : s.currency === "USD" ? "$" : `${s.currency} `;
@@ -585,6 +611,8 @@ function renderSecurity({ report: r, history, watched, confidence, outlook, hind
 		<div id="d-community"></div>
 		<h3>Hindsight: best trade &amp; worst fall</h3>
 		${hindsightSection(hindsight, cur)}
+		<h3>Naira reality</h3>
+		${nairaSection(naira, s.currency)}
 		<h3>How much to buy?</h3>
 		${sizerSection(r)}
 		${s.exchange === "NGX" || s.exchange === "US" ? '<h3>Dividends</h3><div id="d-dividends"><div class="skeleton"></div></div>' : ""}
@@ -1295,6 +1323,7 @@ async function loadPortfolio() {
 				<b>${curOf(t.currency)}${fmtPrice(t.value)}</b>
 				<span class="small">Today <span class="${t.dayPnl >= 0 ? "up" : "down"}">${t.dayPnl >= 0 ? "+" : "−"}${curOf(t.currency)}${fmtPrice(Math.abs(t.dayPnl))}</span>
 				· Total ${chg(t.pnlPct)}</span>
+				${t.converted ? `<span class="muted small block" title="At ₦${fmtPrice(t.converted.rate)} to the dollar (${esc(t.converted.date)})">≈ ${curOf(t.converted.currency)}${fmtPrice(t.converted.value)} in ${t.converted.currency === "USD" ? "dollars" : "naira"}</span>` : ""}
 				${t.drawdown && t.drawdown.currentPct >= 5 ? `<span class="muted small block" title="Today's holdings valued at each past close over the last year">${t.drawdown.currentPct}% below its 1-year high · worst fall ${t.drawdown.maxPct}%</span>` : ""}
 			</div>`,
 		)
@@ -1496,6 +1525,51 @@ function loadCommunityCard() {
 }
 
 /** Every panel loads independently and at once; a slow or failing one never holds up the rest. */
+/** The dollar rate, inflation and T-bill rates: what any naira saving has to beat. Same on every market tab. */
+let nairaLoaded = false;
+async function loadNaira() {
+	if (nairaLoaded) return;
+	const m = await api("/api/macro/ng");
+	const card = $("#naira-card");
+	if (!m.fx && !m.inflation && !m.tbills.length) return;
+	nairaLoaded = true;
+	card.hidden = false;
+	$("#jump-naira").hidden = false;
+	const bill = m.tbills.find((t) => t.tenor === 364) ?? m.tbills.at(-1);
+	const tile = (label, value, note) =>
+		`<div class="nr-tile"><span class="muted small">${label}</span><b>${value}</b><span class="small">${note}</span></div>`;
+	$("#naira").innerHTML = [
+		m.fx
+			? tile(
+					"Dollar",
+					`₦${fmtPrice(m.fx.rate)}`,
+					m.fx.nairaVsUsdPct == null
+						? esc(shortDay(m.fx.date))
+						: `naira <span class="${m.fx.nairaVsUsdPct >= 0 ? "up" : "down"}">${signed(m.fx.nairaVsUsdPct)}</span> vs the dollar in a year`,
+				)
+			: "",
+		m.inflation
+			? tile(
+					"Inflation",
+					`${m.inflation.pct}%`,
+					`a year, ${new Date(`${m.inflation.month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })}${m.inflation.yearAgo == null ? "" : ` · ${m.inflation.yearAgo}% a year earlier`}`,
+				)
+			: "",
+		bill
+			? tile(
+					`${bill.tenor}-day T-bill`,
+					`${bill.yieldPct}%`,
+					`a year, risk-free · ${bill.rate}% discount, ${esc(shortDay(bill.date))}`,
+				)
+			: "",
+	].join("");
+	const h = m.hurdle;
+	$("#naira-foot").innerHTML =
+		h.inflationPct != null || h.tbillPct != null
+			? `In naira, a holding has to make <b>${h.inflationPct ?? "—"}%</b> a year to keep its buying power and <b>${h.tbillPct ?? "—"}%</b> to beat a one-year T-bill. Each stock's panel shows how it did against both.`
+			: "";
+}
+
 async function refreshAll() {
 	// Only the core panels toast when they fail; a flaky secondary feed (news, staking, a Yahoo call) just leaves its
 	// own panel as it was, the same as before the loaders ran in parallel.
@@ -1506,6 +1580,7 @@ async function refreshAll() {
 		loadDividends(),
 		loadHistory(),
 		loadHindsightScan(),
+		loadNaira(),
 		loadNewsCard(state),
 		loadCommunityCard(),
 	]);

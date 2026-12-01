@@ -7,7 +7,8 @@ import { type Drawdown, type VsIdeal, maxDrawdown, vsIdeal, windowSessions } fro
 import { analyzeStored } from "../analysis/signalContext.js";
 import type { AppMode } from "../config.js";
 import { NotFoundError, PlanLimitError, ValidationError } from "../lib/errors.js";
-import { round } from "../lib/util.js";
+import { isoDate, round } from "../lib/util.js";
+import { FX_SYMBOL } from "../markets/ngMacro.js";
 import type { Exchange, PriceBar } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
 import type { Holding } from "../storage/repositories/holdings.js";
@@ -41,7 +42,6 @@ export interface PositionHindsight {
 	drawdown: Drawdown;
 }
 
-/** Sessions of history used for a position's hindsight figures (about a year). */
 /** A year of bars: 252 sessions, or 365 days for crypto. */
 const yearBars = (exchange: Exchange) => windowSessions(exchange, "1Y") as number;
 
@@ -69,6 +69,8 @@ export interface PortfolioTotals {
 	 * day's closes (what these positions would have done, not the user's own history). Null with under a month of data.
 	 */
 	drawdown: Drawdown | null;
+	/** The value in the other currency (naira ↔ dollars) at the latest USD/NGN rate, when one is stored. */
+	converted: { currency: string; value: number; rate: number; date: string } | null;
 }
 
 export interface Portfolio {
@@ -130,6 +132,7 @@ export class PortfolioService {
 				dayPnl: 0,
 				positions: 0,
 				drawdown: null,
+				converted: null,
 			};
 			t.value += p.value ?? p.cost;
 			t.cost += p.cost;
@@ -145,7 +148,20 @@ export class PortfolioService {
 			t.dayPnl = round(t.dayPnl, 2);
 			t.pnlPct = t.cost > 0 ? round((t.pnl / t.cost) * 100, 2) : null;
 		}
+		// The latest USD/NGN rate from the last fortnight (see MacroService); older is too stale to quote.
+		const fx = (
+			await this.db.events.series("NGX", FX_SYMBOL, "fx", isoDate(new Date(Date.now() - 14 * 86_400_000)))
+		).at(-1);
 		for (const t of totals.values()) {
+			t.converted =
+				fx && (t.currency === "NGN" || t.currency === "USD")
+					? {
+							currency: t.currency === "NGN" ? "USD" : "NGN",
+							value: round(t.currency === "NGN" ? t.value / fx.value : t.value * fx.value, 2),
+							rate: fx.value,
+							date: fx.date,
+						}
+					: null;
 			t.drawdown = portfolioDrawdown(
 				positions
 					.filter((p) => p.currency === t.currency)

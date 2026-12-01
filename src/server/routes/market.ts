@@ -137,10 +137,11 @@ export function marketRoutes(r: Router, app: App) {
 	r.get("/api/securities/:exchange/:symbol", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const report = await app.market.report(ctx.params.symbol as string, exchange);
-		const [history, watched, summary] = await Promise.all([
+		const [history, watched, summary, naira] = await Promise.all([
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			signalSummary(app.db, exchange, report.call?.rule ?? undefined),
+			app.macro.reality(exchange, report.security.symbol),
 		]);
 		const call = report.call ? await callOutlook(app.db, exchange, report.security.symbol, report.call, history) : null;
 		const confidence = call?.confidence ?? null;
@@ -152,7 +153,7 @@ export function marketRoutes(r: Router, app: App) {
 			windows: hindsightWindows(history, costs, hindsightWindowsFor(exchange)),
 			range: rangeVersusTrade(history.slice(-(windowSessions(exchange, "1Y") as number))),
 		};
-		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge };
+		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight, edge, naira };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------
@@ -251,6 +252,8 @@ export function marketRoutes(r: Router, app: App) {
 		});
 	});
 	r.get("/api/staking", async () => ({ yields: await app.payouts.stakingYields() }));
+	// Naira reality: the dollar rate, inflation and T-bill rates a naira saver has to beat.
+	r.get("/api/macro/ng", () => app.macro.snapshot());
 	r.get("/api/securities/:exchange/:symbol/dividends", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const symbol = (ctx.params.symbol as string).toUpperCase();

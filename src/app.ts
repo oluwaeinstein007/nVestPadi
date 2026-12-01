@@ -24,6 +24,7 @@ import { InsiderService } from "./services/insiderService.js";
 import { InsightService } from "./services/insightService.js";
 import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
+import { MacroService } from "./services/macroService.js";
 import { type Mailer, createMailer } from "./services/mailer.js";
 import { MarketService, type SyncResult } from "./services/marketService.js";
 import { NewsService } from "./services/newsService.js";
@@ -70,6 +71,8 @@ export interface App {
 	insiders: InsiderService;
 	/** US dividend calendar and crypto staking yields. */
 	payouts: PayoutService;
+	/** USD/NGN, Nigerian inflation and T-bill rates (naira reality). */
+	macro: MacroService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -140,6 +143,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		market.loadHistory(symbol, { exchange: "US", range: "2y" }),
 	);
 	const payouts = new PayoutService(db);
+	const macro = new MacroService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -179,6 +183,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		funding,
 		insiders,
 		payouts,
+		macro,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -206,6 +211,8 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 				// The US dividend calendar is a few dozen small requests, refreshed at most every few hours.
 				inBackground("US dividend calendar sync", () => payouts.sync());
 			}
+			// The naira's dollar rate, inflation and T-bill rates: a few small requests, at most every few hours.
+			if (results.some((r) => r.exchange === "NGX")) inBackground("naira data sync", () => macro.sync());
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {
 				try {

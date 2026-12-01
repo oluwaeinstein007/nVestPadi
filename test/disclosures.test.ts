@@ -435,7 +435,8 @@ describe("dividends in the personal digest", () => {
 			body,
 			/\*\*Dividends\*\*\n💰 MTNN ₦5 interim dividend — buy by \d{4}-\d{2}-\d{2} to qualify \(you hold it\)/,
 		);
-		assert.doesNotMatch(body, /ZENITH/, "not held or watched");
+		// The market line may name ZENITH as a mover; only its dividend must stay out.
+		assert.doesNotMatch(body.slice(body.indexOf("**Dividends**")), /ZENITH/, "not held or watched");
 		await app.close();
 	});
 });

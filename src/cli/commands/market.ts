@@ -695,6 +695,92 @@ export const marketCommands: Record<string, Command> = {
 			out(c.dim("\nHindsight describes the past; the best trade is a ceiling nobody could have known."));
 		},
 	},
+	naira: {
+		usage: "naira [SYMBOL] [--exchange NGX|US|CRYPTO] [--sync]",
+		summary:
+			"Naira reality: the dollar rate, inflation and T-bill rates, or one stock's return in naira, in dollars, after inflation and against a T-bill",
+		options: { ...exchangeFlag, sync: { type: "boolean" } },
+		async run(app, args, flags, json) {
+			if (flags.sync) {
+				const r = await app.macro.sync(new Date(), { force: true });
+				if (!json)
+					out(
+						c.dim(
+							`  ${r.fx ?? 0} exchange-rate days · ${r.inflation ?? 0} inflation months · ${r.tbills ?? 0} T-bill auctions${r.errors.length ? ` · failed: ${r.errors.join("; ")}` : ""}`,
+						),
+					);
+			}
+			const snap = await app.macro.snapshot();
+			const symbol = args[0];
+			if (!symbol) {
+				if (json) return snap;
+				out(heading("Naira reality", "what a naira saver has to beat"));
+				if (!snap.fx && !snap.inflation && !snap.tbills.length) {
+					out(c.dim("  No data yet. Run `nvest naira --sync` (or sync NGX)."));
+					return;
+				}
+				const rows: [string, string][] = [];
+				if (snap.fx)
+					rows.push([
+						"Dollar",
+						`₦${snap.fx.rate.toLocaleString("en-NG")} (${snap.fx.date})${
+							snap.fx.nairaVsUsdPct !== null
+								? `  the naira ${snap.fx.nairaVsUsdPct < 0 ? "lost" : "gained"} ${Math.abs(snap.fx.nairaVsUsdPct)}% against the dollar in a year`
+								: ""
+						}`,
+					]);
+				if (snap.inflation)
+					rows.push([
+						"Inflation",
+						`${snap.inflation.pct}% a year (${snap.inflation.month})${snap.inflation.yearAgo !== null ? c.dim(`  ${snap.inflation.yearAgo}% a year earlier`) : ""}`,
+					]);
+				for (const t of snap.tbills)
+					rows.push([
+						`T-bill ${t.tenor}d`,
+						`${t.yieldPct}% a year (${t.rate}% discount, auction ${t.date}): ${pct(t.returnPct)} over ${t.tenor} days`,
+					]);
+				out(kv(rows));
+				out(
+					c.dim(
+						"\nA naira holding that made less than inflation lost buying power; one that made less than a T-bill took risk for less than the risk-free rate.",
+					),
+				);
+				return;
+			}
+			const target = await app.market.resolve(symbol, parseExchange(str(flags.exchange)));
+			const windows = await app.macro.reality(target.exchange, target.symbol);
+			if (json) return { exchange: target.exchange, symbol: target.symbol, macro: snap, windows };
+			const naira = target.exchange === "NGX";
+			out(heading(`${target.exchange}:${target.symbol} naira reality`, "before costs and taxes"));
+			if (!windows.length) {
+				out(c.dim("  Needs about three months of price history first."));
+				return;
+			}
+			out(
+				table(windows, [
+					{ header: "Window", value: (w) => c.bold(w.label) },
+					{ header: naira ? "In naira" : "In dollars", value: (w) => pct(w.localPct), align: "right" },
+					{ header: naira ? "In dollars" : "In naira", value: (w) => pct(w.convertedPct), align: "right" },
+					{ header: "After inflation", value: (w) => pct(w.realPct), align: "right" },
+					{
+						header: "T-bill",
+						value: (w) => (w.tbill ? `${pct(w.tbill.returnPct)} (${w.tbill.tenor}d)` : "—"),
+						align: "right",
+					},
+					{
+						header: "vs T-bill",
+						value: (w) => (w.vsTbillPts === null ? "—" : `${w.vsTbillPts > 0 ? "+" : ""}${w.vsTbillPts} pts`),
+						align: "right",
+					},
+				]),
+			);
+			out(
+				c.dim(
+					`\n${naira ? "Dollars" : "Naira"} use the USD/NGN rate at each end; inflation is Nigeria's headline CPI; the T-bill is the one of matching tenor auctioned before the window began, held to maturity.`,
+				),
+			);
+		},
+	},
 	market: {
 		usage: "market [--exchange NGX|US|CRYPTO] [--top 5]",
 		summary: "Market breadth, top gainers/losers, most traded and sector performance",
