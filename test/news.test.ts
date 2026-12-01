@@ -212,8 +212,9 @@ describe("news service", () => {
 		const svc = new NewsService(db, fetchers);
 		const first = await svc.sync(NOW);
 		assert.deepEqual(first.feeds, { ok: 5, failed: 1 });
-		// The three working NGX feeds carry the same three URLs, stored once; plus Apple from Yahoo.
-		assert.equal(first.stories, 3 + 1);
+		// The working NGX feeds carry the same URLs, stored once. "Future dated story" is general news, so it's dropped;
+		// the Zenith and naira stories stay. Plus Apple from Yahoo.
+		assert.equal(first.stories, 2 + 1);
 		assert.equal(first.linked, 1 + 1);
 		assert.equal(first.tickers, 1);
 
@@ -245,7 +246,7 @@ describe("news service", () => {
 
 	it("lists a market's stories newest first, pages and filters to chosen stocks", async () => {
 		const items = await db.news.list({ market: "NGX", limit: 10 });
-		assert.equal(items.length, 3);
+		assert.equal(items.length, 2);
 		assert.ok(items.every((_, n) => n === 0 || (items[n - 1]?.publishedAt ?? "") >= (items[n]?.publishedAt ?? "")));
 		const mine = await db.news.list({ only: [{ exchange: "NGX", symbol: "ZENITHBANK" }] });
 		assert.equal(mine.length, 1);
