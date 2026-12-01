@@ -349,4 +349,22 @@ export const SQLITE_MIGRATIONS: string[] = [
 	`
 	ALTER TABLE signal_log ADD COLUMN factors TEXT;
 	`,
+
+	// 11 — v3.10: dividends with an ex-dividend date (US stocks): Nasdaq's calendar and Yahoo's history
+	`
+	CREATE TABLE listed_dividends (
+		exchange      TEXT NOT NULL,
+		symbol        TEXT NOT NULL,
+		ex_date       TEXT NOT NULL,
+		amount        REAL NOT NULL,
+		currency      TEXT NOT NULL,
+		kind          TEXT NOT NULL,
+		record_date   TEXT,
+		payment_date  TEXT,
+		declared_date TEXT,
+		annual_amount REAL,
+		PRIMARY KEY (exchange, symbol, ex_date)
+	);
+	CREATE INDEX idx_listed_dividends_ex ON listed_dividends (exchange, ex_date);
+	`,
 ];

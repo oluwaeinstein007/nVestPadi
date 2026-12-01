@@ -13,6 +13,7 @@ import { EventRepository } from "./repositories/events.js";
 import { HoldingsRepository } from "./repositories/holdings.js";
 import { JobStateRepository } from "./repositories/jobState.js";
 import { KnowledgeLedger } from "./repositories/knowledge.js";
+import { ListedDividendRepository } from "./repositories/listedDividends.js";
 import { MarketRepository } from "./repositories/market.js";
 import { NewsRepository } from "./repositories/news.js";
 import { SignalLogRepository } from "./repositories/signalLog.js";
@@ -38,6 +39,7 @@ export class Database {
 	readonly community = new CommunityRepository(this);
 	readonly news = new NewsRepository(this);
 	readonly events = new EventRepository(this);
+	readonly listedDividends = new ListedDividendRepository(this);
 	private closed = false;
 
 	private constructor(private readonly driver: SqlDriver) {}

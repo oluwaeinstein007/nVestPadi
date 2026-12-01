@@ -27,6 +27,7 @@ import { type Mailer, createMailer } from "./services/mailer.js";
 import { MarketService, type SyncResult } from "./services/marketService.js";
 import { NewsService } from "./services/newsService.js";
 import { Notifier } from "./services/notifier.js";
+import { PayoutService } from "./services/payoutService.js";
 import { PortfolioService } from "./services/portfolioService.js";
 import { type LedgerUpdate, SignalLedger } from "./services/signalLedger.js";
 import { SizingService } from "./services/sizingService.js";
@@ -64,6 +65,8 @@ export interface App {
 	news: NewsService;
 	funding: FundingService;
 	insiders: InsiderService;
+	/** US dividend calendar and crypto staking yields. */
+	payouts: PayoutService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -128,6 +131,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	);
 	const funding = new FundingService(db);
 	const insiders = new InsiderService(db, config.secUserAgent);
+	const payouts = new PayoutService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -156,6 +160,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		news,
 		funding,
 		insiders,
+		payouts,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -181,6 +186,12 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 				await insiders
 					.sync()
 					.catch((err) => logger.warn("insider purchases sync failed", { error: errorMessage(err) }));
+			}
+			// The US dividend calendar is a few dozen small requests: refresh it in the background, at most every few hours.
+			if (results.some((r) => r.exchange === "US")) {
+				void payouts
+					.sync()
+					.catch((err) => logger.warn("US dividend calendar sync failed", { error: errorMessage(err) }));
 			}
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {

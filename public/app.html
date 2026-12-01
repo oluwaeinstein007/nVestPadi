@@ -80,6 +80,11 @@
 					<a href="#ask-card">Ask AI</a>
 					<a href="/track-record">Track record ↗</a>
 				</nav>
+				<div class="page-head">
+					<h1 id="page-title">Market overview</h1>
+					<p class="muted small" id="page-sub"></p>
+				</div>
+
 				<section class="stats" aria-label="Market breadth">
 					<article class="stat">
 						<h3>Breadth</h3>
@@ -120,43 +125,53 @@
 					<ol id="movers" class="movers"></ol>
 				</section>
 
-				<section class="card" id="signals-card">
+				<section class="card signals-card" id="signals-card">
 					<div class="card-head">
-						<h2>Buy &amp; sell signals</h2>
+						<div class="card-title">
+							<h2>Buy &amp; sell signals</h2>
+							<p class="muted small">Fresh moderate or strong signals, each with an entry, stop and target and the estimated chance of a profit after trading costs.</p>
+						</div>
 						<div class="tabs" role="tablist" aria-label="Signal side">
-							<button role="tab" data-side="BUY" aria-selected="true">Buy</button>
-							<button role="tab" data-side="SELL" aria-selected="false">Sell</button>
+							<button role="tab" data-side="BUY" aria-selected="true">Buy <span class="count" id="count-buy"></span></button>
+							<button role="tab" data-side="SELL" aria-selected="false">Sell <span class="count" id="count-sell"></span></button>
 						</div>
 					</div>
-					<p class="muted small">Stocks with a fresh moderate or strong signal, with an entry, stop and target, and the estimated chance of a profit after trading costs. Best-evidenced first.</p>
-					<ul id="signals" class="signals"></ul>
-					<p class="muted small" id="signals-note"></p>
+					<div id="signals-record" class="records"></div>
+					<div id="signals" class="sig-groups" aria-live="polite"></div>
+					<p class="muted small sig-note" id="signals-note"></p>
 				</section>
 
 				<section class="card" id="dividends-card" hidden>
-					<div class="card-head"><h2>Dividend calendar</h2><span class="muted small" id="dividends-count"></span></div>
-					<p class="muted small">NGX payouts you can still qualify for first, then ones waiting to be paid. Read from companies' notices to NGX.</p>
-					<ul id="dividends" class="signals"></ul>
-					<p class="muted small">Buy by = 2 trading days before the qualification date (T+2 settlement), public holidays not counted, so confirm with your broker. Yield = this payout ÷ the latest price.</p>
-				</section>
-
-				<section class="card" id="news-card">
 					<div class="card-head">
-						<h2>News</h2>
-						<div class="tabs" role="tablist" aria-label="News scope">
-							<button role="tab" data-news-scope="all" aria-selected="true">Market</button>
-							<button role="tab" data-news-scope="mine" aria-selected="false">My stocks</button>
+						<div class="card-title">
+							<h2 id="dividends-title">Dividend calendar</h2>
+							<p class="muted small" id="dividends-intro"></p>
 						</div>
+						<span class="pill" id="dividends-count"></span>
 					</div>
-					<div id="news"></div>
-					<p class="muted small">Headlines and links come from the publishers. The dot beside each is a rough reading of its wording, not advice.</p>
+					<ul id="dividends" class="pay-list"></ul>
+					<p class="muted small" id="dividends-foot"></p>
 				</section>
 
-				<section class="card" id="community-card">
-					<div class="card-head"><h2>Community</h2><span class="muted small">what members think</span></div>
-					<div id="trending" class="chips"></div>
-					<div id="community"></div>
-				</section>
+				<div class="pulse">
+					<section class="card pulse-card" id="news-card">
+						<div class="card-head">
+							<h2>News</h2>
+							<div class="tabs" role="tablist" aria-label="News scope">
+								<button role="tab" data-news-scope="all" aria-selected="true">Market</button>
+								<button role="tab" data-news-scope="mine" aria-selected="false">My stocks</button>
+							</div>
+						</div>
+						<div id="news" class="pulse-body"></div>
+						<p class="muted small pulse-foot">Headlines and links come from the publishers. The dot beside each is a rough reading of its wording, not advice.</p>
+					</section>
+
+					<section class="card pulse-card" id="community-card">
+						<div class="card-head"><h2>Community</h2><span class="muted small">what members think</span></div>
+						<div id="trending" class="chips"></div>
+						<div id="community" class="pulse-body"></div>
+					</section>
+				</div>
 
 				<section class="card" id="hindsight-card">
 					<div class="card-head">

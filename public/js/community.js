@@ -1,5 +1,5 @@
 // Community: per-stock discussion. Everything a member writes is shown as text (escaped), never as HTML.
-import { $, $$, api, esc, toast, toastError } from "./core.js";
+import { $, $$, api, esc, initials, toast, toastError } from "./core.js";
 import { ago } from "./news.js";
 
 const STANCE = {
@@ -37,19 +37,22 @@ function moodBar(mood) {
 function postHtml(p, { showSymbol }) {
 	const st = STANCE[p.stance];
 	return `<li class="post" data-post="${p.id}">
-		<div class="post-head">
-			<b>${esc(p.author)}</b>
-			<span class="stance ${st.cls}">${st.icon} ${st.label}</span>
-			${showSymbol ? `<button type="button" class="chip" data-open="${esc(p.exchange)}:${esc(p.symbol)}">${esc(p.symbol)}</button>` : ""}
-			<span class="muted small">${esc(ago(p.createdAt))}</span>
+		<span class="avatar-sm ${st.cls}" aria-hidden="true">${esc(initials(p.author))}</span>
+		<div class="post-main">
+			<div class="post-head">
+				<b>${esc(p.author)}</b>
+				<span class="stance ${st.cls}">${st.icon} ${st.label}</span>
+				${showSymbol ? `<button type="button" class="chip" data-open="${esc(p.exchange)}:${esc(p.symbol)}">${esc(p.symbol)}</button>` : ""}
+				<span class="muted small">${esc(ago(p.createdAt))}</span>
+			</div>
+			<p class="post-body">${body(p.body)}</p>
+			<div class="post-actions">
+				<button type="button" class="link small" data-like aria-pressed="${p.liked}">${p.liked ? "♥" : "♡"} <span>${p.likes}</span></button>
+				<button type="button" class="link small" data-comments>💬 <span>${p.comments}</span></button>
+				${p.mine ? '<button type="button" class="link small" data-delete>Delete</button>' : '<button type="button" class="link small" data-report>Report</button>'}
+			</div>
+			<div class="comments" hidden></div>
 		</div>
-		<p class="post-body">${body(p.body)}</p>
-		<div class="post-actions">
-			<button type="button" class="link small" data-like aria-pressed="${p.liked}">${p.liked ? "♥" : "♡"} <span>${p.likes}</span></button>
-			<button type="button" class="link small" data-comments>💬 <span>${p.comments}</span></button>
-			${p.mine ? '<button type="button" class="link small" data-delete>Delete</button>' : '<button type="button" class="link small" data-report>Report</button>'}
-		</div>
-		<div class="comments" hidden></div>
 	</li>`;
 }
 
