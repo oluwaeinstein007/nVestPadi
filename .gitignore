@@ -21,3 +21,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Backtest history cache
+.backtest-cache/

@@ -11,7 +11,7 @@ import { dividendCalendar } from "../analysis/dividends.js";
  * multiple ticks never double-send.
  */
 import { marketOverview } from "../analysis/market.js";
-import { analyzeSignals } from "../analysis/signals.js";
+import { analyzeStored } from "../analysis/signalContext.js";
 import { postDiscordWebhook } from "../integrations/discord.js";
 import { type TelegramClient, toTelegramHtml } from "../integrations/telegram.js";
 import { errorMessage, logger } from "../lib/logger.js";
@@ -138,7 +138,7 @@ export class DigestService {
 		for (const w of await this.watchlists.list(user)) {
 			if (held.has(`${w.exchange}:${w.symbol}`)) continue;
 			const bars = await this.db.market.history(w.exchange, w.symbol, 730);
-			const call = bars.length >= 60 ? analyzeSignals(bars).call : null;
+			const call = bars.length >= 60 ? (await analyzeStored(this.db, w.exchange, bars)).call : null;
 			if (call?.date === day) {
 				watched.push({
 					side: call.side,

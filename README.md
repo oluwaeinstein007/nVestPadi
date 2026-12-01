@@ -6,7 +6,7 @@
 
 **The AI research desk for Nigerian (NGX) stocks, US stocks and crypto.**
 
-Daily market data · plain-English technical reports · portfolio tracker · screener · alerts & daily digests on email, Telegram and Discord · AI answers that cite their sources
+Daily market data · plain-English technical reports · buy/sell signals with a public track record · hindsight analytics · portfolio tracker · screener · dividends & filings · alerts & daily digests on email, Telegram and Discord · AI answers that cite their sources
 
 [![CI](https://github.com/oluwaeinstein007/nVestPadi/actions/workflows/ci.yml/badge.svg)](https://github.com/oluwaeinstein007/nVestPadi/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b.svg)](LICENSE)
@@ -31,7 +31,7 @@ Daily market data · plain-English technical reports · portfolio tracker · scr
 Researching Nigerian stocks usually means juggling the NGX website, broker PDFs, spreadsheets and WhatsApp groups. nVestPadi puts it in one place:
 
 - **Market data built in.** The full NGX daily board (about 150 equities, with up to 2 years of history), NYSE and Nasdaq stocks labelled by exchange and sector, and the top 100 coins. No data subscription needed.
-- **Analysis you can read.** Every stock gets a technical report in plain English, not just a chart.
+- **Analysis you can read.** Every stock gets a technical report in plain English, not just a chart. Signals come with success rates measured after costs, and a public track record shows how they actually played out.
 - **Alerts where you already are.** Email, Telegram or Discord when a price, RSI or volume condition hits, plus a daily wrap-up of your own watchlist and portfolio.
 - **AI that shows its work.** Answers cite the market data and documents they used, and the model is told never to invent figures.
 - **Hosted or yours.** Sign up for the hosted app, or run the same code on your own server with every feature unlocked.
@@ -79,7 +79,7 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 |---|---|
 | 📊 **Market breadth** | Advancers vs decliners, value traded, top gainers and losers, the most traded stocks, and every sector ranked by its move |
 | 📈 **Technical reports** | Trend, RSI, MACD, SMA 20/50/200, Bollinger Bands, ATR, volatility, 52-week range and 1W–1Y performance |
-| 🎯 **Buy & sell signals** | Fresh breakout signals per market with entry, stop, target and time frame, each with its own **success rate after trading costs** (past signals on that stock replayed with the same rules) next to a random-entry baseline, and an **estimated chance of profit with a confidence level**; evidence-backed ideas first. Every signal shown is logged to a public **[live track record](#live-track-record)**. SELL flags on portfolio holdings, signal alerts, and grounding for "what should I buy?" questions. See [how signals are chosen and scored](#how-signals-are-chosen-and-scored) |
+| 🎯 **Buy & sell signals** | Fresh signals per market (NGX breakouts, crypto futures-funding extremes, US breakouts as information) with entry, stop, target and time frame, each labelled with whether its rule still beats a random entry ([edge check](#how-signals-are-chosen-and-scored)), each with its own **success rate after trading costs** (past signals on that stock replayed with the same rules) next to a random-entry baseline, and an **estimated chance of profit with a confidence level**; evidence-backed ideas first. Every signal shown is logged to a public **[live track record](#live-track-record)**. SELL flags on portfolio holdings, signal alerts, and grounding for "what should I buy?" questions. See [how signals are chosen and scored](#how-signals-are-chosen-and-scored) |
 | 🔎 **Screener** | Filter by sector, name, price and RSI (e.g. *oversold banks*); sort by gainers, losers, value, volume or RSI |
 | 🌍 **Three markets** | NGX (~150 equities), US stocks with NYSE/Nasdaq venue, sector, industry and market cap, and the top 100 crypto coins |
 | ⭐ **Watchlist** | Per-user NGX, US and crypto symbols side by side, with sparklines |
@@ -107,8 +107,8 @@ There are two kinds of chat delivery, and they never mix:
 
 | | Server channels (set in `.env`) | Personal (set by each user in Settings) |
 |---|---|---|
-| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
-| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
+| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
+| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
 
 - **Personal digests** contain only that user's watchlist moves, portfolio value and P&L, and alert status. They're sent after the user's default market closes and skipped when there's nothing personal to report.
 - **Schedule (UTC):** NGX 15:00 (after the 14:30 WAT close), US 21:30, crypto 07:00. Stock markets skip weekends and days without a new session. Each digest is claimed in the database before sending, so restarts never double-send. Runs inside `nvest serve`; turn off with `DAILY_DIGEST=false`.
@@ -347,12 +347,20 @@ The live track record also shows how much of the best available move each finish
 
 ### How signals are chosen and scored
 
-- **Rules:** a BUY is a close at a new 50-session high while above the 200-day average (a breakout in an uptrend); a SELL is a new 50-session low below it. Strong = volume ≥ 1.5× its 20-day average. Only signals from the last 3 sessions are "current". Code: [`src/analysis/signals.ts`](src/analysis/signals.ts).
-- **Plan:** entry at the latest price, stop 2× ATR away (at least 2%), target 3× ATR, about 20 sessions to work.
-- **Success rate:** every past signal on that security is replayed with the same plan: enter at the next open, exit at the stop, target, an opposite signal or after 20 sessions. Gaps through a stop fill at the open; close-only history is checked on the close. A success is a **profit after trading costs** (`TRADING_COSTS`, ≈3.3% round trip on NGX), and the random-entry baseline has to clear the same costs; gross figures are kept alongside. Fewer than 5 past signals is flagged as too few.
+Each market has its own rule ([`src/analysis/rules.ts`](src/analysis/rules.ts)), chosen because it beat a random entry in a backtest, and the app keeps checking whether it still does.
+
+| Market | Rule | Plan | Evidence (2017–2026, after costs) |
+|---|---|---|---|
+| NGX | **50-session breakout**: BUY on a close at a new 50-session high above the 200-day average; SELL on a new 50-session low below it | stop 2× ATR (≥2%), target 3× ATR, 20 sessions | BUY: **proven edge**, 53.2% of 1,095 trades profitable vs 47.5% for a random entry, +0.74% a trade (clustered t 2.1). SELL: worse than random |
+| Crypto | **Crowded shorts**: BUY when perpetual-futures funding (Binance) falls into its bottom 10% of the past six months | stop 3× ATR, target 2× ATR, 7 days | BUY: **promising, not proven**, clear edge 2022–2026 (44% vs 40.3%, +1.43% a trade, t 3.5) but not over the full 2020–2026 record (t 1.2). No SELL rule |
+| US | 50-session breakout, shown as information only | as NGX | **No proven edge**: breakouts did worse than a random entry (BUY 47.1% vs 50.6%), and no other rule tested beat chance after 2021 |
+
+- **How rules were tested** ([`scripts/backtest/`](scripts/backtest)): about 30 candidate rules per market (breakouts, 52-week highs, moving-average crosses, RSI-2 and other dip-buying, volatility squeezes, turn-of-month, relative strength, market-trend filters, futures funding) on ~10 years of 28 NGX large caps, 36 US large caps and ETFs and 23 coins, including coins that later faded. Rules were picked on data before 2022 and judged on 2022–2026. Each is compared with a **random entry held to the same stop, target and time limit**, so a tight target or a wide stop can't pass for skill, and results are **grouped by month**: thirty stocks breaking out in the same rally are one piece of evidence, not thirty. The US dip-buying edges of the 2010s had faded by 2022, and a crypto SELL rule that looked strong trade by trade was just coins moving together.
+- **Edge check (self-correcting):** every scan replays the market's rule on the history the app holds and compares it with random entries the same way, and reads the live record of logged signals ([`src/analysis/edge.ts`](src/analysis/edge.ts)). The status shown with every signal list, signal and bot reply is **proven**, **fading** (recently behind a random entry), **promising** (only recent years show an edge), **suspended** (recent or live results clearly worse than random; calls are still logged so the rule can earn its way back) or **no proven edge**. Only ideas from a proven or fading rule can be "evidence-backed". The rules themselves aren't re-fitted automatically: a walk-forward test of a selector that switched rules on recent results did no better than chance.
+- **Success rate:** every past signal on that security is replayed with the same plan: enter at the next open, exit at the stop, target, an opposite signal or the time limit. Gaps through a stop fill at the open; close-only history is checked on the close. A success is a **profit after trading costs** (`TRADING_COSTS`, ≈3.3% round trip on NGX); the random-entry baseline uses the same exits and costs. Fewer than 5 past signals is flagged as too few.
 - **Chance of profit and confidence:** one stock rarely has more than a few past signals, so its own record is blended with the rule's record across the market (worth 10 trades) and with live results ([`src/analysis/confidence.ts`](src/analysis/confidence.ts)). The result is an estimated chance with a 90% range. Confidence is **high** when the whole range is above a random entry, **medium** when the estimate is above it but the range overlaps, **low** otherwise.
-- **Self-correcting, not self-tuning:** as logged signals finish, live outcomes feed the market-wide starting point (after 50 live results they weigh as much as the backtest), so the stated chances drift toward what is actually happening. The rules themselves are not re-fitted automatically: tuning on a few dozen live trades fits noise. Change them only after a fresh out-of-sample test; a new rule set gets a new `SIGNAL_RULE` id and starts a fresh live record.
-- **Why these rules:** four rule sets were replayed on ~10 years of 24 large NGX stocks, 17 US stocks and 10 coins, chosen on data before Nov 2023 and checked on the three years after. Only NGX breakout BUYs beat a random entry in both periods (≈58–61% of trades profitable vs ≈47–49%). The previous indicator vote did no better than chance anywhere, and US, crypto and SELL signals showed no reliable edge with any rule set. Breakouts on thinly traded NGX small caps also do poorly. That's why each idea carries its own record, the market-wide record is shown next to a random entry, and only evidence-backed ideas are listed by default.
+- **Funding data:** synced with each crypto sync from Binance's public futures API (no key). Binance refuses some countries, including the US; there the crypto rule has no data and stays silent.
+- A rule change gets a new rule id and starts a fresh live record.
 
 ### NGX filings and dividends
 

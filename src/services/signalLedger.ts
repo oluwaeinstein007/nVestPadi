@@ -14,10 +14,11 @@ import { type Capture, capture } from "../analysis/hindsight.js";
  * Scoring also checks the confidence estimates: a well-calibrated "60%" should come true about 60% of the time.
  */
 import { signalIdeas, verdict } from "../analysis/ideas.js";
-import { SIGNAL_RULE, type Side, breakoutStrategy, findExit, movePct } from "../analysis/signals.js";
+import { ALL_RULES, ruleFor } from "../analysis/rules.js";
+import { type Side, findExit, movePct } from "../analysis/signals.js";
 import { isoDate, round } from "../lib/util.js";
 import { isMarketOpen } from "../markets/hours.js";
-import type { Exchange, PriceBar } from "../markets/types.js";
+import { EXCHANGES, type Exchange, type PriceBar } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
 import type { LoggedSignal, SignalProgress } from "../storage/repositories/signalLog.js";
 
@@ -65,7 +66,8 @@ export interface CalibrationBucket {
 }
 
 export interface TrackRecordReport {
-	rule: string;
+	/** The rule each market's live record is for (a rule change starts a fresh record). */
+	rules: Record<string, { id: string; name: string }>;
 	since: string | null;
 	exchanges: { exchange: Exchange; BUY: LiveRecord; SELL: LiveRecord }[];
 	calibration: {
@@ -107,7 +109,7 @@ export class SignalLedger {
 				exchange,
 				symbol: i.symbol,
 				side: i.call.side,
-				rule: SIGNAL_RULE,
+				rule: ruleFor(exchange).id,
 				strength: i.call.strength,
 				reason: i.call.reason,
 				evidence: i.evidence,
@@ -152,14 +154,16 @@ export class SignalLedger {
 	}
 
 	async report(options: { exchange?: Exchange; recent?: number } = {}): Promise<TrackRecordReport> {
-		const all = await this.db.signals.list({ rule: SIGNAL_RULE, exchange: options.exchange });
+		const all = (await this.db.signals.list({ exchange: options.exchange })).filter(
+			(s) => s.rule === ruleFor(s.exchange).id,
+		);
 		const exchanges = [...new Set(all.map((s) => s.exchange))].sort();
 		const closed = all.filter((s) => s.status === "closed" && s.netReturnPct !== null);
 		const captures = await this.captures(closed);
 		const scored = (list: LoggedSignal[]): ScoredSignal[] =>
 			list.map((s) => ({ ...s, capture: captures.get(s.id) ?? null }));
 		return {
-			rule: SIGNAL_RULE,
+			rules: Object.fromEntries(EXCHANGES.map((e) => [e, { id: ruleFor(e).id, name: ruleFor(e).name }])),
 			since: all.reduce<string | null>((min, s) => (min === null || s.loggedAt < min ? s.loggedAt : min), null),
 			exchanges: exchanges.map((exchange) => {
 				const mine = all.filter((s) => s.exchange === exchange);
@@ -201,9 +205,11 @@ export function score(s: LoggedSignal, bars: PriceBar[]): SignalProgress | null 
 	const entryPrice = entryBar.open ?? entryBar.close;
 	if (!(entryPrice > 0)) return null;
 
-	// The same rule's opposite signals close the trade, exactly as in the backtest.
+	// The same rule's opposite signals close the trade, exactly as in the backtest. Rules that need data beyond
+	// prices only ever fire one way, so they have none.
+	const rule = ALL_RULES.find((r) => r.id === s.rule);
 	const opposite = new Set(
-		breakoutStrategy(bars)
+		(rule && !rule.needs ? rule.strategy(bars, {}) : [])
 			.filter((g) => g.strength !== "weak" && g.signal !== "HOLD" && g.signal !== s.side)
 			.map((g) => g.index),
 	);

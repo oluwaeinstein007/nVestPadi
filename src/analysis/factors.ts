@@ -20,7 +20,7 @@ import { round } from "../lib/util.js";
 import type { Exchange, PriceBar } from "../markets/types.js";
 import { type Confidence, applyAdjustment } from "./confidence.js";
 import { TONE_THRESHOLD } from "./sentiment.js";
-import { type Side, analyzeSignals } from "./signals.js";
+import type { BacktestTrade, Side } from "./signals.js";
 import { sma } from "./technicalAnalysis.js";
 
 export type FactorId =
@@ -338,14 +338,18 @@ export function adjustConfidence(c: Confidence, flags: Flags, live: FactorEviden
  * Every signal the rules would have fired in these histories, scored after costs, with the price-based factors read
  * at the signal date. `histories` should be one market's securities.
  */
-export function replayTrades(histories: PriceBar[][], minBars = 60): ScoredTrade[] {
+export async function replayTrades(
+	histories: PriceBar[][],
+	/** Runs the market's rule over one security's history and returns every trade it would have made. */
+	analyze: (bars: PriceBar[]) => Promise<BacktestTrade[]>,
+	minBars = 60,
+): Promise<ScoredTrade[]> {
 	const usable = histories.filter((h) => h.length >= minBars);
 	const facts = buildMarketFacts(usable);
 	const out: ScoredTrade[] = [];
 	for (const bars of usable) {
 		const index = new Map(bars.map((b, i) => [b.date, i]));
-		const { trades } = analyzeSignals(bars, { maxTrades: Number.MAX_SAFE_INTEGER });
-		for (const t of trades) {
+		for (const t of await analyze(bars)) {
 			const i = index.get(t.signalDate);
 			if (i === undefined || t.exitReason === "open") continue;
 			out.push({ flags: priceReadings(t.side, bars, i, facts).flags, win: t.netReturnPct > 0 });

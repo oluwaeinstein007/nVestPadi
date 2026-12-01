@@ -35,7 +35,7 @@ src/
 │   ├── marketService.ts     sources → SQLite (→ knowledge base)
 │   ├── knowledgeBase.ts     embed + upsert + search; URL/file ingestion
 │   └── insightService.ts    grounded "ask" (context assembly + LLM)
-├── analysis/           technicalAnalysis (pure indicators) · report · market (breadth, screener)
+├── analysis/           technicalAnalysis (pure indicators) · report · market (breadth, screener) · signals · confidence · hindsight (best trade, drawdown, capture ratio)
 ├── markets/            ngx (board + afx history) · yahoo (US prices, venue) · nasdaq (US sector/industry/cap) · coingecko (crypto) · types
 ├── ingestion/          webCrawler, documentParser (PDF/HTML/CSV/…), textSplitter
 ├── storage/

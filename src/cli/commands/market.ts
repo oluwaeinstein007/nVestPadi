@@ -1,6 +1,7 @@
-import { costsFor } from "../../analysis/costs.js";
 /** Market data commands: sync, history, quote, analyze, signals, size, dividends, filings, record, market, screen. */
+import { costsFor } from "../../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../../analysis/dividends.js";
+import { describeEdge } from "../../analysis/edge.js";
 import {
 	HINDSIGHT_WINDOWS,
 	SCAN_SORTS,
@@ -215,6 +216,8 @@ export const marketCommands: Record<string, Command> = {
 			const shown = flags.all ? ideas : ideas.filter((i) => i.evidence === "backed");
 			const m = market[side];
 			out(heading(`${exchange} ${side} signals`, `${ideas.length} fresh`));
+			const edgeColor = { proven: c.green, fading: c.yellow, promising: c.yellow, suspended: c.red, unproven: c.red };
+			out(`  ${edgeColor[m.edge.status](describeEdge(m.edge))}`);
 			if (m.trades) {
 				const verdict = {
 					better: c.green("better than chance"),

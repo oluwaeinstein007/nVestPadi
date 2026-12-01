@@ -248,7 +248,22 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	ALTER TABLE disclosures ADD COLUMN transcribed_at TEXT;
 	`,
 
-	// 5 — v3.7: per-stock community (SQLite migration 7)
+	// 5 — v3.7: data beyond prices that signal rules use (crypto futures funding, insider purchases), per day (SQLite migration 7)
+	`
+	CREATE TABLE market_events (
+		exchange TEXT NOT NULL,
+		symbol   TEXT NOT NULL,
+		kind     TEXT NOT NULL,
+		date     TEXT NOT NULL,
+		-- What distinguishes several events of one kind on one day (e.g. which insider bought); '' if nothing.
+		detail   TEXT NOT NULL DEFAULT '',
+		value    DOUBLE PRECISION NOT NULL,
+		PRIMARY KEY (exchange, symbol, kind, date, detail)
+	);
+	CREATE INDEX idx_market_events_kind ON market_events (kind, date);
+	`,
+
+	// 6 — v3.8: per-stock community (SQLite migration 8)
 	`
 	CREATE TABLE posts (
 		id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -295,7 +310,7 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
 	`,
 
-	// 6 — v3.7: market news (SQLite migration 8)
+	// 7 — v3.8: market news (SQLite migration 9)
 	`
 	CREATE TABLE news_items (
 		id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -322,7 +337,7 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
 	`,
 
-	// 7 — v3.7: context factors stored with each logged signal (SQLite migration 9)
+	// 8 — v3.8: context factors stored with each logged signal (SQLite migration 10)
 	`
 	ALTER TABLE signal_log ADD COLUMN factors TEXT;
 	`,

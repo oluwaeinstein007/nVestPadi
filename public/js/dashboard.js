@@ -340,12 +340,12 @@ function outlookSection(notes, confidence) {
 		<p class="muted small">These readings don't change the estimate until live results show they matter. <a href="/track-record" target="_blank" rel="noopener">See the evidence</a>.</p></div>`;
 }
 
-function signalSection(r, cur, confidence, outlook = []) {
+function signalSection(r, cur, confidence, edge, outlook = []) {
 	const rules = r.rules;
 	const cost = r.call?.track.costPct ?? r.track.BUY.costPct;
 	const how = `<details class="how"><summary>How signals and success rates work</summary>
-		<p>A BUY fires when the price closes at a new 50-session high while above its 200-day average (a breakout in an uptrend); a SELL when it closes at a new 50-session low below that average. It's strong when volume is 1.5× its 20-day average. Signals from the last 3 sessions are shown.</p>
-		<p>We tested several rule sets on about 10 years of prices. This one beat a random entry on NGX stocks in both older and recent years; on US stocks, crypto and for SELL signals no rule set showed a reliable edge, so judge each one by its own record below.</p>
+		<p>${edge ? `${esc(edge.rule.name)}: ${esc(edge.rule.summary)} ` : ""}Signals from the last 3 sessions are shown.</p>
+		<p>We tested about 30 rule sets per market on about 10 years of data, each against a random entry held to the same stop, target and time limit, with results grouped by month so stocks or coins moving together don't count twice. The app keeps re-running that check on recent history and on its own live results, and says so when a rule stops beating chance.</p>
 		<p>The success rate replays every past signal of the same kind on this ${r.security.exchange === "CRYPTO" ? "coin" : "stock"} with the same rules: buy at the next session's open, exit at the stop (${rules.stopAtr}× ATR), the target (${rules.targetAtr}× ATR), an opposite signal, or after ${rules.horizon} sessions. A success means a profit after an estimated ${cost}% round trip in trading costs${r.security.exchange === "NGX" ? " (brokerage, SEC, NGX and CSCS fees, VAT and stamp duty)" : ""}. Fewer than ${rules.minTrades} past signals is too few to rely on.</p>
 		<p>The chance of profit blends this ${r.security.exchange === "CRYPTO" ? "coin" : "stock"}'s own record with the rule's record across the market and live results, so one lucky past signal doesn't read as a sure thing. Every signal shown is logged and scored: see the <a href="/track-record?market=${r.security.exchange.toLowerCase()}" target="_blank" rel="noopener">live track record</a>. Past results don't guarantee future ones.</p>
 	</details>`;
@@ -353,6 +353,7 @@ function signalSection(r, cur, confidence, outlook = []) {
 		return `<div class="call none">
 			<p><b>No buy or sell signal right now.</b> <span class="muted small">Hold / wait for a setup.</span></p>
 			<p class="small muted">Track record on this ${r.security.exchange === "CRYPTO" ? "coin" : "stock"}: BUY ${successBadge(r.track.BUY, rules.minTrades)} · SELL ${successBadge(r.track.SELL, rules.minTrades)}</p>
+			${edge ? `<p class="small">BUY: ${edgeLine(edge.BUY)}</p><p class="small">SELL: ${edgeLine(edge.SELL)}</p>` : ""}
 			${how}
 		</div>`;
 	}
@@ -366,6 +367,7 @@ function signalSection(r, cur, confidence, outlook = []) {
 			<span class="muted small">Past record</span> ${successBadge(c.track, rules.minTrades)}
 		</div>
 		<p class="small">${esc(c.reason)}</p>
+		${edge ? `<p class="small">${edgeLine(edge[c.side])}</p>` : ""}
 		${planText(c.plan, cur)}
 		<p class="small">${esc(confidenceSentence(confidence))}</p>
 		${outlookSection(outlook, confidence)}
@@ -514,7 +516,7 @@ function liveLabel(q) {
 	return { cls: "closed", text: "Market closed", title: `Showing the last close · ${q.session}` };
 }
 
-function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight }) {
+function renderSecurity({ report: r, history, watched, confidence, outlook, hindsight, edge }) {
 	const s = r.security;
 	const i = r.indicators;
 	const cur = s.currency === "NGN" ? "₦" : s.currency === "USD" ? "$" : `${s.currency} `;
@@ -570,7 +572,7 @@ function renderSecurity({ report: r, history, watched, confidence, outlook, hind
 		<div class="legend" id="legend"></div>
 		<div class="perf">${perf}</div>
 		<h3>Signal</h3>
-		${signalSection(r, cur, confidence, outlook)}
+		${signalSection(r, cur, confidence, edge, outlook)}
 		<h3>News</h3>
 		<div id="d-news"><div class="skeleton"></div></div>
 		<h3>Community</h3>
@@ -854,9 +856,25 @@ async function loadSignals() {
 	$("#signals-note").innerHTML = [marketRecord(market[side]), note].filter(Boolean).join(" ");
 }
 
+const EDGE_LABELS = {
+	proven: ["Proven edge", "up"],
+	fading: ["Edge fading", "warn"],
+	promising: ["Promising, not proven", "warn"],
+	suspended: ["Edge suspended", "down"],
+	unproven: ["No proven edge", "down"],
+};
+
+/** Whether the market's rule beats a random entry for this side, kept up to date by the app's edge check. */
+function edgeLine(edge) {
+	if (!edge) return "";
+	const [label, cls] = EDGE_LABELS[edge.status] ?? EDGE_LABELS.unproven;
+	return `<b class="${cls}">${label}.</b> ${esc(edge.note)}`;
+}
+
 /** One honest line on how these rules have done across the whole market vs a random entry. */
 function marketRecord(m) {
-	if (!m || !m.trades) return "";
+	if (!m) return "";
+	if (!m.trades) return edgeLine(m.edge);
 	const what = m.side === "BUY" ? "made money" : "were followed by a fall";
 	const random = `a random ${m.side === "BUY" ? "entry" : "exit"} (${m.baseRate}%)`;
 	const verdict = {
@@ -864,7 +882,7 @@ function marketRecord(m) {
 		worse: `<b class="down">worse than ${random}</b>, so treat these as ideas to research, not recommendations.`,
 		unclear: `<b class="down">not clearly better than ${random}</b>, so treat these as ideas to research, not recommendations.`,
 	}[m.verdict];
-	return `Across ${m.symbols} ${isCrypto() ? "coins" : "stocks"} here, ${m.trades} past ${m.side} signals ${what} after costs ${m.winRate}% of the time (${m.grossWinRate}% before costs): ${verdict}`;
+	return `${edgeLine(m.edge)} Over the history held here, ${m.trades} past ${m.side} signals across ${m.symbols} ${isCrypto() ? "coins" : "stocks"} ${what} after costs ${m.winRate}% of the time (${m.grossWinRate}% before costs): ${verdict}`;
 }
 
 // ---------------------------------------------------------------------------

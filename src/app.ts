@@ -17,6 +17,7 @@ import { BotService } from "./services/botService.js";
 import { CommunityService } from "./services/communityService.js";
 import { DigestService } from "./services/digestService.js";
 import { DisclosureService } from "./services/disclosureService.js";
+import { FundingService } from "./services/fundingService.js";
 import { InsightService } from "./services/insightService.js";
 import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
@@ -59,6 +60,7 @@ export interface App {
 	community: CommunityService;
 	/** Market news from publisher feeds, with a rough tone per story. */
 	news: NewsService;
+	funding: FundingService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -116,6 +118,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const disclosures = new DisclosureService(db, ai, (user) => accounts.meterAiQuestion(user));
 	const community = new CommunityService(db, config.mode);
 	const news = new NewsService(db);
+	const funding = new FundingService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -142,6 +145,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		disclosures,
 		community,
 		news,
+		funding,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -156,6 +160,11 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 					logger.error(`${exchange} sync failed`, { error: errorMessage(err) });
 					errors.push({ exchange, error: errorMessage(err) });
 				}
+			}
+			// The crypto signal rule reads futures funding: fetch any finished days still missing (no request once
+			// yesterday is stored). A failure only leaves crypto signals without fresh data.
+			if (results.some((r) => r.exchange === "CRYPTO")) {
+				await funding.sync().catch((err) => logger.warn("crypto funding sync failed", { error: errorMessage(err) }));
 			}
 			const updates: LedgerUpdate[] = [];
 			for (const r of results) {

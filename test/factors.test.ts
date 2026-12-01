@@ -17,6 +17,7 @@ import {
 	volumeRatio,
 } from "../src/analysis/factors.js";
 import { signalIdeas } from "../src/analysis/ideas.js";
+import { analyzeSignals } from "../src/analysis/signals.js";
 import { SignalLedger } from "../src/services/signalLedger.js";
 import { dropTestDatabases, makeBars, memoryDb, security } from "./helpers.js";
 
@@ -167,13 +168,16 @@ describe("reading a signal's context", () => {
 });
 
 describe("replay and the live ledger", () => {
-	it("replays the rules over histories and reads price factors at each signal", () => {
+	it("replays the rules over histories and reads price factors at each signal", async () => {
 		const bars = (n: number) =>
 			makeBars(`S${n}`, [
 				...Array.from({ length: 260 }, (_, i) => 100 + i * 0.1),
 				...Array.from({ length: 40 }, (_, i) => 130 + i),
 			]);
-		const out = replayTrades(Array.from({ length: 12 }, (_, i) => bars(i)));
+		const out = await replayTrades(
+			Array.from({ length: 12 }, (_, i) => bars(i)),
+			async (b) => analyzeSignals(b, { maxTrades: Number.MAX_SAFE_INTEGER }).trades,
+		);
 		assert.ok(out.length > 0);
 		assert.ok(out.every((t) => typeof t.flags.with_market === "boolean" || t.flags.with_market === null));
 	});

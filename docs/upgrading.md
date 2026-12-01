@@ -1,8 +1,8 @@
 # Upgrading
 
-## v3.6 → v3.7 (community, news and context factors)
+## v3.6 → v3.8 (community, news and context factors)
 
-Migrates automatically (SQLite schema 9, PostgreSQL 7): new tables `posts`, `comments`, `post_likes`, `reports`, `news_items`, `news_links`, and `signal_log.factors`.
+Migrates automatically (SQLite schema 10, PostgreSQL 8): new tables `posts`, `comments`, `post_likes`, `reports`, `news_items`, `news_links`, and `signal_log.factors`.
 
 - **News** is collected every 20 minutes by `serve --sync-every` (turn off with `NEWS=false`). It needs outbound access to the publishers' RSS feeds and Yahoo Finance; a feed that fails is skipped and logged. `nvest news --sync` collects once by hand.
 - **Community** is on for every account. In cloud mode a confirmed email is needed to post. Admins review reported posts under the community card's "Review queue".

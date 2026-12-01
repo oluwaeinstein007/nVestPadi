@@ -4,7 +4,7 @@
  */
 import { costsFor } from "../analysis/costs.js";
 import { type Drawdown, type VsIdeal, maxDrawdown, vsIdeal } from "../analysis/hindsight.js";
-import { analyzeSignals } from "../analysis/signals.js";
+import { analyzeStored } from "../analysis/signalContext.js";
 import type { AppMode } from "../config.js";
 import { NotFoundError, PlanLimitError, ValidationError } from "../lib/errors.js";
 import { round } from "../lib/util.js";
@@ -112,7 +112,7 @@ export class PortfolioService {
 					pnlPct: pnl !== null && cost > 0 ? round((pnl / cost) * 100, 2) : null,
 					dayPnl: quote?.change != null ? round(h.quantity * quote.change, 2) : null,
 					weightPct: null,
-					signal: this.signal(bars),
+					signal: await this.signal(h.exchange, bars),
 					hindsight: hindsightFor(h.exchange, bars, h.avgCost, quote?.close ?? null),
 				};
 			}),
@@ -159,9 +159,9 @@ export class PortfolioService {
 		return { positions, totals: [...totals.values()] };
 	}
 
-	private signal(bars: PriceBar[]): PositionSignal | null {
+	private async signal(exchange: Exchange, bars: PriceBar[]): Promise<PositionSignal | null> {
 		if (bars.length < MIN_HISTORY) return null;
-		const { call } = analyzeSignals(bars);
+		const { call } = await analyzeStored(this.db, exchange, bars);
 		if (!call) return null;
 		return {
 			side: call.side,

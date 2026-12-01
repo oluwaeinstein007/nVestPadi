@@ -12,6 +12,7 @@ import { isoDate, round } from "../lib/util.js";
 import type { Exchange, PriceBar, Quote } from "../markets/types.js";
 import type { Database } from "../storage/database.js";
 import { type Confidence, type WinCount, estimateConfidence } from "./confidence.js";
+import { type EdgeCheck, type EdgeStatus, checkEdge, clusteredEdge } from "./edge.js";
 import {
 	FACTORS,
 	type FactorEvidence,
@@ -29,7 +30,9 @@ import {
 	priceReadings,
 	replayTrades,
 } from "./factors.js";
-import { MIN_TRADES, SIGNAL_RULE, type Side, type SignalCall, type TrackRecord, analyzeSignals } from "./signals.js";
+import { ruleFor } from "./rules.js";
+import { analyzeStored } from "./signalContext.js";
+import { type BacktestTrade, MIN_TRADES, type Side, type SignalCall, type TrackRecord } from "./signals.js";
 
 export interface SignalIdea {
 	exchange: Exchange;
@@ -44,10 +47,12 @@ export interface SignalIdea {
 	/** Win rate minus the base rate (the market's when the history is short), in points; null without a record. */
 	edge: number | null;
 	/**
-	 * backed: enough past signals and better than a random entry.
-	 * thin: too few past signals to judge. weak: enough, but no better than random.
+	 * backed: the market's rule has a proven edge for this side, and this security has enough past signals that beat
+	 * a random entry. thin: too few past signals to judge. weak: no proven edge, or no better than random here.
 	 */
 	evidence: "backed" | "thin" | "weak";
+	/** Whether the rule behind the call still beats a random entry across the market (see `edge.ts`). */
+	marketEdge: EdgeStatus;
 	/**
 	 * Estimated chance of profit after costs, from this security's record, the market's and live results, plus any
 	 * context factor live results have proven to matter (see `adjustment`).
@@ -75,19 +80,23 @@ export interface MarketTrack {
 	baseRate: number | null;
 	baseAvgPct: number | null;
 	/**
-	 * Whether the win rate differs from the random-entry rate by more than chance
-	 * would explain (one-sided binomial z-test at 95%): "better", "worse" or "unclear".
+	 * Whether the rule's trades beat random entries with the same exits by more than chance would explain, with
+	 * trades grouped by month (one-sided, 95%): "better", "worse" or "unclear".
 	 */
 	verdict: "better" | "worse" | "unclear";
+	/** The rule's standing: long-run evidence, re-checked on recent history and live results. */
+	edge: EdgeCheck;
+	rule: { id: string; name: string; summary: string };
 }
 
 /** Histories shorter than this give too few past signals to say anything. */
 const MIN_BARS = 60;
 type PriceFactors = Pick<FactorReadings, "flags" | "volumeRatio" | "uptrendShare" | "ret60" | "medianRet60">;
+type BaseIdea = Omit<SignalIdea, "factors" | "outlook">;
 type Scan = {
 	key: string;
 	/** Ideas before context (news, dividends) and live factor evidence are applied. */
-	ideas: Omit<SignalIdea, "factors" | "outlook">[];
+	ideas: BaseIdea[];
 	summary: { BUY: MarketTrack; SELL: MarketTrack };
 	facts: MarketFacts;
 	price: Map<string, PriceFactors>;
@@ -106,8 +115,9 @@ async function scan(db: Database, exchange: Exchange): Promise<Scan> {
 	// everything quoted in the last week; a stock that hasn't traded can't have a fresh signal.
 	const since = date ? isoDate(new Date(new Date(`${date}T00:00:00Z`).getTime() - 7 * 86_400_000)) : "";
 	const current = quotes.filter((q) => q.date >= since);
-	const live = await db.signals.outcomes(exchange, SIGNAL_RULE);
-	const scored = await db.signals.scoredFactors(exchange, SIGNAL_RULE);
+	const rule = ruleFor(exchange);
+	const live = await db.signals.outcomes(exchange, rule.id);
+	const scored = await db.signals.scoredFactors(exchange, rule.id);
 	const key = `${date}|${JSON.stringify(live)}|${current.map((q) => `${q.symbol}:${q.close}`).join(",")}`;
 	const hit = cache.get(exchange);
 	if (hit?.key === key) return hit;
@@ -115,16 +125,29 @@ async function scan(db: Database, exchange: Exchange): Promise<Scan> {
 	const calls: { q: Quote; call: SignalCall; bars: PriceBar[] }[] = [];
 	const histories: PriceBar[][] = [];
 	const tracks: Record<Side, TrackRecord[]> = { BUY: [], SELL: [] };
+	const trades: Record<Side, BacktestTrade[]> = { BUY: [], SELL: [] };
+	const random: Record<Side, BacktestTrade[]> = { BUY: [], SELL: [] };
 	for (const q of current) {
 		const bars = await db.market.history(q.exchange, q.symbol, 730);
 		if (bars.length < MIN_BARS) continue;
 		histories.push(bars);
-		const a = analyzeSignals(bars);
-		tracks.BUY.push(a.track.BUY);
-		tracks.SELL.push(a.track.SELL);
+		const a = await analyzeStored(db, exchange, bars, { maxTrades: Number.POSITIVE_INFINITY });
+		for (const side of ["BUY", "SELL"] as Side[]) {
+			tracks[side].push(a.track[side]);
+			trades[side].push(...a.trades.filter((t) => t.side === side));
+			random[side].push(...a.baseline[side]);
+		}
 		if (a.call) calls.push({ q, call: a.call, bars });
 	}
-	const summary = { BUY: combine("BUY", tracks.BUY), SELL: combine("SELL", tracks.SELL) };
+	const summarySide = (side: Side): MarketTrack => {
+		const m = combine(side, tracks[side]);
+		const recent = clusteredEdge(trades[side], random[side]);
+		const edge = checkEdge(side, rule.evidence[side], recent, { ...live[side], baseRate: m.baseRate });
+		const t = recent?.t ?? 0;
+		const verdict = t >= 1.645 && (recent?.excessPct ?? 0) > 0 ? "better" : t <= -1.645 ? "worse" : "unclear";
+		return { ...m, verdict, edge, rule: { id: rule.id, name: rule.name, summary: rule.summary } };
+	};
+	const summary = { BUY: summarySide("BUY"), SELL: summarySide("SELL") };
 	const facts = buildMarketFacts(histories);
 	const price = new Map<string, PriceFactors>();
 	for (const { q, call, bars } of calls) {
@@ -221,7 +244,7 @@ export async function signalSummary(
 	return (await scan(db, exchange)).summary;
 }
 
-function toIdea(q: Quote, call: SignalCall, market: MarketTrack, live: WinCount): Scan["ideas"][number] {
+function toIdea(q: Quote, call: SignalCall, market: MarketTrack, live: WinCount): BaseIdea {
 	const t = call.track;
 	// A short history has no baseline of its own; judge it against the market's.
 	const base = t.baseRate ?? market.baseRate;
@@ -238,10 +261,20 @@ function toIdea(q: Quote, call: SignalCall, market: MarketTrack, live: WinCount)
 		date: q.date,
 		call,
 		edge,
-		evidence: t.trades < MIN_TRADES ? "thin" : (edge ?? 0) > 0 ? "backed" : "weak",
+		evidence: !backedEdge(market.edge.status)
+			? "weak"
+			: t.trades < MIN_TRADES
+				? "thin"
+				: (edge ?? 0) > 0
+					? "backed"
+					: "weak",
+		marketEdge: market.edge.status,
 		confidence,
 	};
 }
+
+/** Statuses under which a rule's calls can be presented as backed by evidence. */
+export const backedEdge = (status: EdgeStatus) => status === "proven" || status === "fading";
 
 /** Confidence for one security's call, given its market's record and the live outcomes so far. */
 export function confidenceFor(own: TrackRecord, market: MarketTrack, live: WinCount): Confidence {
@@ -262,7 +295,7 @@ export async function callOutlook(
 	bars: PriceBar[],
 ): Promise<{ confidence: Confidence; factors: FactorReadings; outlook: OutlookNote[] }> {
 	const s = await scan(db, exchange);
-	const live = await db.signals.outcomes(exchange, SIGNAL_RULE);
+	const live = await db.signals.outcomes(exchange, ruleFor(exchange).id);
 	const i = bars.findIndex((b) => b.date === call.date);
 	const price = s.price.get(symbol) ?? priceReadings(call.side, bars, i < 0 ? bars.length - 1 : i, s.facts);
 	const readings = readFactors(call.side, price, symbol, await liveContext(db, exchange));
@@ -274,7 +307,10 @@ export async function callOutlook(
 	};
 }
 
-const replays = new WeakMap<Database, Map<Exchange, { key: string; trades: ReturnType<typeof replayTrades> }>>();
+const replays = new WeakMap<
+	Database,
+	Map<Exchange, { key: string; trades: Awaited<ReturnType<typeof replayTrades>> }>
+>();
 
 /**
  * Which context factors matter: live results (the only ones that adjust anything) next to a replay of the same
@@ -282,7 +318,7 @@ const replays = new WeakMap<Database, Map<Exchange, { key: string; trades: Retur
  */
 export async function factorReport(db: Database, exchange: Exchange): Promise<FactorReport> {
 	const s = await scan(db, exchange);
-	const live = await db.signals.scoredFactors(exchange, SIGNAL_RULE);
+	const live = await db.signals.scoredFactors(exchange, ruleFor(exchange).id);
 	const cache = replays.get(db) ?? new Map();
 	replays.set(db, cache);
 	let hit = cache.get(exchange);
@@ -290,13 +326,20 @@ export async function factorReport(db: Database, exchange: Exchange): Promise<Fa
 		const quotes = await db.market.latestQuotes(exchange);
 		const histories: PriceBar[][] = [];
 		for (const q of quotes) histories.push(await db.market.history(exchange, q.symbol, 730));
-		hit = { key: s.key, trades: replayTrades(histories, MIN_BARS) };
+		hit = {
+			key: s.key,
+			trades: await replayTrades(
+				histories,
+				async (bars) => (await analyzeStored(db, exchange, bars, { maxTrades: Number.POSITIVE_INFINITY })).trades,
+				MIN_BARS,
+			),
+		};
 		cache.set(exchange, hit);
 	}
 	const replayable = FACTORS.filter((f) => f.replayable).map((f) => f.id);
 	return {
 		exchange,
-		rule: SIGNAL_RULE,
+		rule: ruleFor(exchange).id,
 		minPerGroup: MIN_PER_GROUP,
 		zBar: Z_BAR,
 		live: {
@@ -319,7 +362,7 @@ export async function factorReport(db: Database, exchange: Exchange): Promise<Fa
 }
 
 /** Trade-weighted results; base rates averaged per security. */
-function combine(side: Side, tracks: TrackRecord[]): MarketTrack {
+function combine(side: Side, tracks: TrackRecord[]): Omit<MarketTrack, "edge" | "rule"> {
 	const trades = tracks.reduce((s, t) => s + t.trades, 0);
 	const wins = tracks.reduce((s, t) => s + t.wins, 0);
 	const returns = tracks.reduce((s, t) => s + (t.avgReturnPct ?? 0) * t.trades, 0);
@@ -354,8 +397,8 @@ export function verdict(wins: number, trades: number, baseRatePct: number | null
 }
 
 /** Evidence first (enough past trades and better than chance), then strength, then estimated chance of profit. */
-function rank(a: Scan["ideas"][number], b: Scan["ideas"][number]): number {
-	const tier = (i: Scan["ideas"][number]) => (i.evidence === "backed" ? 2 : 0) + (i.call.strength === "strong" ? 1 : 0);
+function rank(a: BaseIdea, b: BaseIdea): number {
+	const tier = (i: BaseIdea) => (i.evidence === "backed" ? 2 : 0) + (i.call.strength === "strong" ? 1 : 0);
 	return (
 		tier(b) - tier(a) ||
 		b.confidence.probability - a.confidence.probability ||

@@ -81,7 +81,7 @@ function render() {
 	for (const b of $$(".record-tabs button")) b.setAttribute("aria-selected", String(b.dataset.exchange === exchange));
 	const mine = data.exchanges.find((e) => e.exchange === exchange);
 	$("#since").textContent = data.since
-		? `Tracking since ${data.since.slice(0, 10)} · rules: ${data.rule}`
+		? `Tracking since ${data.since.slice(0, 10)} · rule: ${esc(data.rules?.[exchange]?.name ?? "")}`
 		: "Tracking starts with the next market sync.";
 	$("#stats").innerHTML = sideCard(mine?.BUY, "BUY") + sideCard(mine?.SELL, "SELL");
 
@@ -125,9 +125,9 @@ function render() {
 	renderFactors();
 
 	const cost = data.costs[exchange];
-	const r = data.rules;
+	const r = data.rules[exchange];
 	$("#how").innerHTML = [
-		"A BUY fires when the price closes at a new 50-session high above its 200-day average, and a SELL at a new 50-session low below it.",
+		r.summary,
 		"A signal is logged the first time the app shows it. The trade is scored from the open of the next session, so a signal spotted late, or mid-session before the close confirmed it, counts from when you could actually have acted.",
 		`It exits at the stop or target shown with the signal, on an opposite signal, or after ${r.horizon} sessions, whichever comes first.`,
 		`Results are after an estimated ${cost.roundTripPct}% round trip in trading costs (buy ${cost.buyPct}%, sell ${cost.sellPct}%). ${exchange === "NGX" ? "That covers 1% brokerage, SEC, NGX and CSCS fees, VAT and stamp duty." : "Naira–dollar exchange costs are not included."}`,

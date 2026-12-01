@@ -253,7 +253,22 @@ export const SQLITE_MIGRATIONS: string[] = [
 	ALTER TABLE disclosures ADD COLUMN transcribed_at TEXT;
 	`,
 
-	// 7 — v3.7: per-stock community (posts with a bull/bear stance, comments, likes) and member reports
+	// 7 — v3.7: data beyond prices that signal rules use (crypto futures funding, insider purchases), per day
+	`
+	CREATE TABLE market_events (
+		exchange TEXT NOT NULL,
+		symbol   TEXT NOT NULL,
+		kind     TEXT NOT NULL,
+		date     TEXT NOT NULL,
+		-- What distinguishes several events of one kind on one day (e.g. which insider bought); '' if nothing.
+		detail   TEXT NOT NULL DEFAULT '',
+		value    REAL NOT NULL,
+		PRIMARY KEY (exchange, symbol, kind, date, detail)
+	);
+	CREATE INDEX idx_market_events_kind ON market_events (kind, date);
+	`,
+
+	// 8 — v3.8: per-stock community (posts with a bull/bear stance, comments, likes) and member reports
 	`
 	CREATE TABLE posts (
 		id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -301,7 +316,7 @@ export const SQLITE_MIGRATIONS: string[] = [
 	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
 	`,
 
-	// 8 — v3.7: market news (headline, short snippet and link only) and the stocks each story is about
+	// 9 — v3.8: market news (headline, short snippet and link only) and the stocks each story is about
 	`
 	CREATE TABLE news_items (
 		id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -329,7 +344,7 @@ export const SQLITE_MIGRATIONS: string[] = [
 	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
 	`,
 
-	// 9 — v3.7: context factors (news tone, volume, market trend…) stored with each logged signal, as they were when
+	// 10 — v3.8: context factors (news tone, volume, market trend…) stored with each logged signal, as they were when
 	// it was shown, so their effect on outcomes can be measured later without hindsight
 	`
 	ALTER TABLE signal_log ADD COLUMN factors TEXT;
