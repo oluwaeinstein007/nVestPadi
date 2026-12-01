@@ -113,6 +113,69 @@ describe("US dividends", () => {
 		await db.close();
 	});
 
+	it("ignores symbols it doesn't track and never doubles a dividend Yahoo dates a day differently", async () => {
+		const db = await memoryDb();
+		await seed(db, [{ s: security("KO", "Coca-Cola", null, "US"), closes: [50, 50] }]);
+		await db.listedDividends.upsert("US", [div("KO", "2026-12-03", { amount: 0.53, paymentDate: "2026-12-15" })]);
+		const asked: string[] = [];
+		const service = new PayoutService(db, {
+			calendarDay: async () => [],
+			staking: async () => [],
+			history: async (symbol) => {
+				asked.push(symbol);
+				// Same dividend, a day off and split-adjusted, plus an older one Nasdaq doesn't have.
+				return [div(symbol, "2026-12-02", { amount: 0.5 }), div(symbol, "2026-09-02", { amount: 0.5 })];
+			},
+		});
+		await service.ensureHistory("NOTATICKER");
+		assert.deepEqual(asked, []);
+		await service.ensureHistory("KO");
+		const rows = await db.listedDividends.forSymbol("US", "KO");
+		assert.deepEqual(
+			rows.map((r) => [r.exDate, r.amount]),
+			[
+				["2026-12-03", 0.53],
+				["2026-09-02", 0.5],
+			],
+		);
+		await db.close();
+	});
+
+	it("retries soon after a run where every day failed, and doesn't run twice at once", async () => {
+		const db = await memoryDb();
+		await seed(db, [{ s: security("KO", "Coca-Cola", null, "US"), closes: [60, 62] }]);
+		let calls = 0;
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		let down = true;
+		const service = new PayoutService(db, {
+			calendarDay: async () => {
+				calls++;
+				await gate;
+				if (down) throw new Error("blocked");
+				return [];
+			},
+			history: async () => [],
+			staking: async () => [],
+		});
+		const first = service.sync(new Date("2026-12-01T10:00:00Z"));
+		await new Promise((r) => setTimeout(r, 20));
+		assert.equal((await service.sync(new Date("2026-12-01T10:00:01Z"))).skipped, true);
+		release();
+		const r = await first;
+		assert.equal(r.stored, 0);
+		assert.equal(r.errors.length, r.days);
+		// Not the usual six hours: half an hour on, it runs again and this time succeeds.
+		assert.equal((await service.sync(new Date("2026-12-01T10:20:00Z"))).skipped, true);
+		down = false;
+		const callsBefore = calls;
+		assert.equal((await service.sync(new Date("2026-12-01T10:40:00Z"))).skipped, false);
+		assert.ok(calls > callsBefore);
+		await db.close();
+	});
+
 	it("serves staking yields from a one-hour cache and survives a failing source", async () => {
 		const db = await memoryDb();
 		let fail = false;
