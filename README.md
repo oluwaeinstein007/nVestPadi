@@ -90,16 +90,29 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 | 📄 **Company filings (NGX)** | Every NGX filing (results, corporate actions, directors' dealings, board and AGM notices) per company with its PDF, plus a one-click AI summary of what changed (cached and shared; generating one counts as an AI question). `nvest filings SYMBOL` |
 | 📏 **Position sizing** | "How much should I buy?": units sized so hitting the stop loses a chosen share of your capital (default 1%), fees included, capped at 25% of capital per position, with warnings when a stock trades too thinly to exit at the stop. Uses the BUY signal's stop and target or your own. In the stock drawer, `nvest size` and `/size` |
 | ⏪ **Hindsight** | What the best single buy-then-sell and the worst fall were over 3, 6 and 12 months, per stock and across a market (*Best trades & drawdowns*); a chart overlay of the best trade and the cheapest close so far; a "what did I miss?" check of the price you paid against the best trade (after costs); each position's cost against the year's range and the portfolio's own drawdown; and a step-through of how the best trade is found in one pass. The best trade is a ceiling seen afterwards, never a strategy, and a sell always has to come after its buy ([`src/analysis/hindsight.ts`](src/analysis/hindsight.ts)) |
+| 🇳🇬 **Naira reality** | What a naira saving has to beat: the dollar rate, inflation and the risk-free T-bill rate, and for every stock its 3M/6M/1Y return in naira, in dollars, after Nigerian inflation and against a T-bill of the same length. Portfolio totals also show their value in the other currency. From the Central Bank of Nigeria (inflation, T-bill auctions) and Yahoo Finance (USD/NGN). On the dashboard and stock panel, `nvest naira [SYMBOL]` and `/naira`. T-bill rates are discount rates, so the yield shown is what the bill actually pays |
 | 📰 **News** | Headlines for NGX, US and crypto from publishers' RSS feeds and Yahoo Finance, linked to the stocks their headline names, each with a rough tone (good / bad / neutral) read from its wording. Per stock in its panel, as a market feed or filtered to your watchlist and portfolio, `nvest news [SYMBOL]` and `/news`. Only the headline, a short snippet and the link are stored |
 | 💬 **Community** | Per-stock discussion: members post a bullish / bearish / neutral view, comment and like; a stock's panel shows the member mood, and each market has a feed with this week's most talked-about stocks. Members appear as "First L."; a confirmed email is needed to post in cloud mode; limits on length, links, repeats and a daily allowance; three different reports hide an item until an admin keeps or removes it |
 | 🧪 **Does news help?** | When a signal is logged, the app also records its context: volume, the market's trend, whether the stock leads it, whether the week's headlines agree, a dividend coming up. Outcomes are split by each, live and by replaying price history, and shown on the [track record](#live-track-record). A feature only nudges the displayed chance once live results show a real gap (see [Context factors](#context-factors)); until then it is labelled context, not prediction |
 | 🔔 **Alerts** | `above`, `below`, `change-above`, `change-below`, `rsi-above`, `rsi-below`, `volume-spike`, `new-low` / `new-high` (threshold = sessions, e.g. 60), `signal-buy`, `signal-sell` (threshold = minimum past success rate); one digest per user per sync; re-arm after firing |
-| 🤖 **Telegram & Discord bots** | `/market`, `/quote`, `/analyze`, `/signals`, `/news`, `/dividends`, `/hindsight`, `/size`, `/record`, `/ask` for everyone; `/watchlist`, `/portfolio`, `/alerts`, `/digest` in a linked Telegram DM |
+| 🤖 **Telegram & Discord bots** | `/market`, `/quote`, `/analyze`, `/signals`, `/news`, `/dividends`, `/hindsight`, `/naira`, `/size`, `/record`, `/ask` for everyone; `/watchlist`, `/portfolio`, `/alerts`, `/digest` in a linked Telegram DM |
 | 📰 **Daily digests** | Market wrap-ups to a Telegram channel and Discord webhook; personal digests built only from each user's own data |
 | 💬 **Ask AI** | Answers grounded in live reports, market breadth and the research library, with numbered citations |
 | 📄 **Research library** | Annual-report PDFs, HTML, CSV, JSON, Markdown, or whole websites (robots.txt-aware), added by the operator with `nvest ingest` |
 | 👤 **Accounts** | Email/password sign-up, email verification, password reset, session management, personal API tokens, account deletion |
 | 🖥️ **Web app + CLI** | Landing page, responsive light/dark app, REST API and a scriptable `nvest` CLI (`--json` everywhere) |
+
+### Screenshots
+
+| | |
+|---|---|
+| ![Stock panel: chart with the best buy-then-sell and the cheapest close so far, insider-backed BUY signal](docs/screenshots/stock-panel.webp) | ![Buy and sell signals grouped by evidence, with each rule's edge status](docs/screenshots/signals.webp) |
+| ![Hindsight: best trade and worst fall per window, and a "what did I miss?" check](docs/screenshots/hindsight.webp) | ![Naira reality for one stock: in dollars, in naira, after inflation, against a T-bill](docs/screenshots/naira-stock.webp) |
+| ![Naira reality card: dollar rate, inflation, 364-day T-bill](docs/screenshots/naira-reality.webp) | ![Best trades and drawdowns across a market](docs/screenshots/best-trades-scan.webp) |
+| ![NGX dividend calendar](docs/screenshots/dividends-ngx.webp) | ![Live public track record](docs/screenshots/track-record.webp) |
+| ![Dark theme, crypto stock panel](docs/screenshots/stock-panel-dark.webp) | ![Phone layout](docs/screenshots/mobile.webp) |
+
+More in [docs/screenshots](docs/screenshots).
 
 ## Telegram & Discord bots and daily digests
 
@@ -107,8 +120,8 @@ There are two kinds of chat delivery, and they never mix:
 
 | | Server channels (set in `.env`) | Personal (set by each user in Settings) |
 |---|---|---|
-| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
-| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
+| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/naira`, `/size`, `/record` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
+| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/naira`, `/size`, `/record` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
 
 - **Personal digests** contain only that user's watchlist moves, portfolio value and P&L, and alert status. They're sent after the user's default market closes and skipped when there's nothing personal to report.
 - **Schedule (UTC):** NGX 15:00 (after the 14:30 WAT close), US 21:30, crypto 07:00. Stock markets skip weekends and days without a new session. Each digest is claimed in the database before sending, so restarts never double-send. Runs inside `nvest serve`; turn off with `DAILY_DIGEST=false`.
@@ -223,6 +236,7 @@ Every `nvest …` in this README means `pnpm nvest …`. To type plain `nvest` a
 | `size` | Units to buy so a stop-out loses `--risk` % (default 1) of `--capital`, after fees; `--stop`/`--entry`/`--target` override the signal's levels, `--max-position` caps one position (default 25%) |
 | `record` | Live track record: every logged signal, how it played out after costs, and whether the stated chances came true. `--exchange` `--recent 15` |
 | `hindsight [SYMBOL]` | Best buy-then-sell and worst fall: one stock over 3M/6M/1Y (`--entry` compares what you paid, `--exit` a sale price), or a ranked table of a market (`--exchange` `--window` `--sort best\|drawdown\|current-drawdown\|hold\|near-low` `--limit`) |
+| `naira [SYMBOL]` | Naira reality: the dollar rate, inflation and T-bill yields, or one stock's return in naira, in dollars, after inflation and against a T-bill. `--sync` fetches the latest first |
 | `screen` | Screener. `--sector` `--search` `--sort` `--min-price` `--max-price` `--rsi-below` `--rsi-above` `--limit` |
 | `watchlist [list\|add\|remove]` | A user's watchlist (`--user email`, default: the owner) |
 | `alerts [list\|add\|remove\|rearm\|check]` | e.g. `alerts add GTCO above 130 --note "breakout"` (`--user email`) |
@@ -258,6 +272,7 @@ Every variable is optional, and [`.env.example`](.env.example) documents each on
 | `LIVE_SYNC_MINUTES` | `5` | While a market is open, re-sync it this often (needs `serve --sync-every`); `0` turns it off |
 | `COINGECKO_API_KEY` | — | Optional free demo key for higher crypto rate limits |
 | `SEC_USER_AGENT` | — | `"nVestPadi you@example.com"`: identifies the app to SEC EDGAR for insider filings (the SEC requires a contact email). Unset = insider data from OpenInsider only |
+| `BROKER_LINKS` | — | "Trade on …" buttons on a stock's panel: `Name\|NGX,US\|https://…{symbol}` entries separated by `;`. None by default; use your own referral links if you have agreements |
 | `TRADING_COSTS` | `NGX=1.48/1.8,US=0.25/0.25,CRYPTO=0.5/0.5` | Buy/sell costs in % that success rates are measured after. NGX default = 1% brokerage + SEC/NGX/CSCS fees, VAT and stamp duty; set your broker's rate |
 | `AI_PROVIDER` / `AI_API_KEY` | — | `openai` or `gemini`; enables Ask, search and ingest |
 | `AI_CHAT_MODEL` / `AI_EMBEDDING_MODEL` / `AI_EMBEDDING_DIMENSIONS` | per provider | Model overrides |
@@ -283,6 +298,7 @@ curl -H "Authorization: Bearer nvp_…" https://app.yourdomain.com/api/watchlist
 | GET | `/api/health` | public | Liveness |
 | GET | `/api/public/snapshot?exchange=NGX` | public | Cached breadth + top movers (landing page) |
 | GET | `/api/dividends?exchange=NGX\|US` | user | Dividend calendar: payouts from two weeks ago onwards, with buy-by date, payout yield and status (US also has `exDate` and an annual yield; crypto returns none) |
+| GET | `/api/macro/ng` | user | Naira reality: latest USD/NGN rate and its 1-year change, inflation, T-bill rates and yields |
 | GET | `/api/staking` | user | Crypto staking yields (APY) of large liquid-staking tokens, cached for an hour |
 | GET | `/api/news?market=NGX&scope=all\|mine&before=&limit=30` | user | Market news, or only stories about your watchlist and portfolio, newest first |
 | GET | `/api/securities/:exchange/:symbol/news` | user | Latest stories about one stock and the week's tone |
