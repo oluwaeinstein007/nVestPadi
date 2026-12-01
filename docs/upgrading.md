@@ -1,5 +1,9 @@
 # Upgrading
 
+## v3.8 → v3.9 (Yahoo news is opt-in in cloud mode)
+
+- **Cloud mode no longer reads Yahoo Finance news by default**, because Yahoo's terms bar commercial reuse of its services. US stocks and most coins therefore show no news until you add `yahoo` to `NEWS_SOURCES` (or obtain permission). Self-hosted servers are unchanged. `NEWS_SOURCES` now accepts `yahoo`, and `nvest doctor` shows which sources are on.
+
 ## v3.6 → v3.8 (community, news and context factors)
 
 Migrates automatically (SQLite schema 10, PostgreSQL 8): new tables `posts`, `comments`, `post_likes`, `reports`, `news_items`, `news_links`, and `signal_log.factors`.
