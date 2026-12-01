@@ -5,9 +5,11 @@ import {
 	HINDSIGHT_WINDOWS,
 	SCAN_SORTS,
 	type ScanSort,
+	describeCapture,
 	hindsightScan,
 	hindsightWindows,
 	vsIdeal,
+	windowCovered,
 } from "../../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
@@ -416,10 +418,10 @@ export const marketCommands: Record<string, Command> = {
 					? `${t.wins}/${t.trades} made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}; ${t.grossWinRate}% before costs) vs ${t.baseRate ?? "—"}% random — ${t.verdict}`
 					: "none finished yet";
 				out(`  ${c.bold(side)}: ${t.signals} logged, ${t.open} open · ${result}`);
-				if (t.captureTrades)
+				if (t.captureTrades && t.capturePct !== null)
 					out(
 						c.dim(
-							`         took ${t.capturePct}% of the best available move (${t.captureTrades} finished; best trade is known only in hindsight)`,
+							`         ${describeCapture(t.capturePct)} (${t.captureTrades} finished; best trade is known only in hindsight)`,
 						),
 					);
 			}
@@ -471,6 +473,14 @@ export const marketCommands: Record<string, Command> = {
 			const win = HINDSIGHT_WINDOWS.find((w) => w.label === label);
 			if (!win) throw new UsageError(`--window must be one of ${HINDSIGHT_WINDOWS.map((w) => w.label).join(", ")}`);
 			const symbol = args[0];
+			const limit = num(flags.limit, "limit");
+			if (limit !== undefined && !(Number.isInteger(limit) && limit > 0))
+				throw new UsageError("--limit must be a whole number greater than 0");
+			const entry = num(flags.entry, "entry");
+			const exit = num(flags.exit, "exit");
+			if (entry !== undefined && !(entry > 0)) throw new UsageError("--entry must be a price greater than 0");
+			if (exit !== undefined && !(exit > 0)) throw new UsageError("--exit must be a price greater than 0");
+			if (exit !== undefined && entry === undefined) throw new UsageError("--exit needs --entry (the price you paid)");
 			if (!symbol) {
 				const exchange = parseExchange(str(flags.exchange)) ?? "NGX";
 				const sort = (str(flags.sort) ?? "best") as ScanSort;
@@ -478,7 +488,7 @@ export const marketCommands: Record<string, Command> = {
 				const scan = await hindsightScan(app.db, exchange, {
 					sessions: win.sessions,
 					sort,
-					limit: num(flags.limit, "limit") ?? 20,
+					limit: limit ?? 20,
 				});
 				if (json) return { ...scan, label };
 				out(heading(`${exchange} best trades & drawdowns`, `${label} to ${scan.date ?? "—"}, ranked by ${sort}`));
@@ -512,12 +522,15 @@ export const marketCommands: Record<string, Command> = {
 			const bars = await app.db.market.history(target.exchange, target.symbol, 730);
 			const costs = costsFor(target.exchange);
 			const windows = hindsightWindows(bars, costs);
-			const entry = num(flags.entry, "entry");
 			const sessions = win.sessions;
+			if (entry !== undefined && !windowCovered(bars.length, sessions))
+				throw new UsageError(
+					`Only ${bars.length} sessions of history: not enough for a ${label} comparison. Try a shorter --window or run \`nvest history ${target.symbol}\`.`,
+				);
 			const compare =
 				entry === undefined
 					? null
-					: vsIdeal(bars.slice(-sessions), entry, num(flags.exit, "exit") ?? (bars.at(-1)?.close as number), costs);
+					: vsIdeal(bars.slice(-sessions), entry, exit ?? (bars.at(-1)?.close as number), costs);
 			if (entry !== undefined && !compare) throw new UsageError("Not enough price history to compare against.");
 			if (json) return { exchange: target.exchange, symbol: target.symbol, windows, vsIdeal: compare };
 			out(heading(`${target.exchange}:${target.symbol} hindsight`, `${bars.length} sessions of history`));
@@ -531,7 +544,7 @@ export const marketCommands: Record<string, Command> = {
 			if (compare) {
 				const k = compare.capture;
 				out(
-					`\n  Paid ${price(compare.entry)}, ${flags.exit ? "sold" : "now"} ${price(compare.exit)}: ${pct(compare.netPct)} after costs (${pct(compare.grossPct)} before).`,
+					`\n  Paid ${price(compare.entry)}, ${exit !== undefined ? "sold" : "now"} ${price(compare.exit)}: ${pct(compare.netPct)} after costs (${pct(compare.grossPct)} before).`,
 				);
 				out(
 					k

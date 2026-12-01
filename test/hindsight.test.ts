@@ -7,6 +7,7 @@ import {
 	bestTrade,
 	bestTradeByAmount,
 	capture,
+	describeCapture,
 	hindsightWindows,
 	maxDrawdown,
 	newLowIndexes,
@@ -278,6 +279,14 @@ describe("browser copy of the one-pass helpers", () => {
 	});
 });
 
+describe("capture wording", () => {
+	it("calls a negative pooled capture a loss, not a negative share", () => {
+		assert.equal(describeCapture(42), "took 42% of the best available move");
+		assert.equal(describeCapture(0), "took 0% of the best available move");
+		assert.match(describeCapture(-30), /^lost money instead of taking the best available move$/);
+	});
+});
+
 describe("hindsight in the CLI and bot", () => {
 	const ctx = { platform: "telegram" as const, chatKey: "1", chatId: "1", isPrivate: false, user: null };
 
@@ -318,7 +327,41 @@ describe("hindsight in the CLI and bot", () => {
 		assert.equal(scan.rows[0]?.symbol, "GTCO");
 		await assert.rejects(run(app, [], { window: "9Y" }), /--window must be one of/);
 		await assert.rejects(run(app, [], { sort: "luck" }), /--sort must be one of/);
-		await assert.rejects(run(app, ["GTCO"], { entry: "150", window: "3M", exit: "-1" }), /Not enough price history/);
+		for (const limit of ["-1", "0", "1.5"])
+			await assert.rejects(run(app, [], { limit }), /--limit must be a whole number greater than 0/);
+		assert.equal(((await run(app, [], { window: "3M", limit: "1" })) as { rows: unknown[] }).rows.length, 1);
+		await app.close();
+	});
+
+	it("tells a bad price from a short history", async () => {
+		const app = await setup();
+		for (const [flags, message] of [
+			[{ window: "3M", entry: "150", exit: "-1" }, /--exit must be a price greater than 0/],
+			[{ window: "3M", entry: "0" }, /--entry must be a price greater than 0/],
+			[{ window: "3M", exit: "100" }, /--exit needs --entry/],
+			// 100 stored sessions cannot honestly be called a 1Y comparison.
+			[{ window: "1Y", entry: "150" }, /Only 100 sessions of history: not enough for a 1Y comparison/],
+		] as const)
+			await assert.rejects(run(app, ["GTCO"], { ...flags }), message);
+		await app.close();
+	});
+
+	it("answers /hindsight for a stock, with and without a price paid, and never labels a short history a year", async () => {
+		const app = await setup();
+		const plain = await app.bots.handle("hindsight", "GTCO", ctx);
+		assert.match(plain, /GTCO in hindsight/);
+		assert.match(plain, /3M: held .*best trade \+/);
+		assert.doesNotMatch(plain, /1Y:/, "100 stored sessions do not cover a year");
+		assert.match(plain, /ceiling, not a strategy/);
+
+		const paid = await app.bots.handle("hindsight", "GTCO 150", ctx);
+		assert.match(paid, /You paid ₦150\.00/);
+		assert.match(paid, /The best 6M trade made/);
+		assert.match(paid, /You paid less than the close on \d+% of the days/);
+
+		for (const bad of ["", "GTCO -5", "GTCO abc"])
+			assert.match(await app.bots.handle("hindsight", bad, ctx), /^Usage: \/hindsight SYMBOL/);
+		assert.match(await app.bots.handle("help", "", ctx), /\/hindsight/);
 		await app.close();
 	});
 
