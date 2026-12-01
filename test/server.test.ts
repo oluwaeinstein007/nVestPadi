@@ -212,6 +212,14 @@ describe("HTTP API (cloud mode)", () => {
 		);
 		assert.ok(vs.entryAboveLowPct > 40 && vs.best.returnPct > 0);
 		assert.equal((await call("/api/securities/NGX/GTCO/vs-ideal?window=3M", { cookie: owner })).status, 400);
+		assert.equal(
+			(await call("/api/securities/NGX/GTCO/vs-ideal?entry=150&exit=-1&window=3M", { cookie: owner })).status,
+			400,
+		);
+		// 70 stored sessions are not enough to call a comparison "1Y".
+		const short = await call("/api/securities/NGX/GTCO/vs-ideal?entry=150&window=1Y", { cookie: owner });
+		assert.equal(short.status, 400);
+		assert.match(JSON.stringify(await short.json()), /not enough for a 1Y comparison/);
 		assert.equal((await call("/api/hindsight/scan?window=9Y", { cookie: owner })).status, 400);
 		assert.equal((await call("/api/hindsight/scan")).status, 401);
 	});

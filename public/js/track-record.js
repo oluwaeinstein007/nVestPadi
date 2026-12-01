@@ -27,7 +27,7 @@ function sideCard(t, side) {
 			<p class="muted small">A random ${side === "BUY" ? "entry" : "exit"} on the same days: ${t.baseRate ?? "—"}% · ${VERDICT[t.verdict]}${t.trades < 30 ? " (too few results to judge yet)" : ""}.</p>`
 		: `<p class="big muted">—</p><p>None finished yet.</p>`;
 	return `<article class="record-card"><h3>${side} signals</h3>${body}
-		${t.captureTrades ? `<p class="muted small cap-note">Took ${t.capturePct}% of the best available move, pooled over ${t.captureTrades} finished signal${t.captureTrades === 1 ? "" : "s"}: what they made after costs, against the best single buy-then-sell over the same days (known only in hindsight).</p>` : ""}
+		${t.captureTrades ? `<p class="muted small cap-note">${t.capturePct < 0 ? "Lost money instead of taking the best available move" : `Took ${t.capturePct}% of the best available move`}, pooled over ${t.captureTrades} finished signal${t.captureTrades === 1 ? "" : "s"}: what they made after costs, against the best single buy-then-sell over the same days (known only in hindsight).</p>` : ""}
 		<p class="muted small">${t.signals} logged · ${t.open} open · ${t.signals - t.open - t.trades} waiting for entry</p></article>`;
 }
 

@@ -13,6 +13,21 @@ import type { Database } from "../storage/database.js";
  */
 import { type TradingCosts, netReturnPct } from "./costs.js";
 
+/** A window needs at least this share of its sessions in stored history before figures are called by its name. */
+export const MIN_WINDOW_COVERAGE = 0.6;
+
+/** True when `have` stored sessions cover enough of a `sessions`-long window to report on it. */
+export function windowCovered(have: number, sessions: number): boolean {
+	return have >= Math.ceil(sessions * MIN_WINDOW_COVERAGE);
+}
+
+/** How a pooled capture figure reads: a loss is not "took -N% of the best move". */
+export function describeCapture(capturePct: number): string {
+	return capturePct < 0
+		? "lost money instead of taking the best available move"
+		: `took ${capturePct}% of the best available move`;
+}
+
 export interface BestTrade {
 	buyIndex: number;
 	sellIndex: number;
@@ -199,7 +214,7 @@ export function hindsightWindows(bars: PriceBar[], costs: TradingCosts, windows 
 	const out: WindowStats[] = [];
 	for (const w of windows) {
 		// Need most of the window to say anything about it.
-		if (bars.length < Math.ceil(w.sessions * 0.6)) continue;
+		if (!windowCovered(bars.length, w.sessions)) continue;
 		const slice = bars.slice(-w.sessions);
 		const first = slice[0] as PriceBar;
 		const last = slice.at(-1) as PriceBar;
@@ -337,7 +352,7 @@ export async function hindsightScan(
 	const rows = (
 		await mapLimit(current, 8, async (q): Promise<HindsightRow | null> => {
 			const bars = (await db.market.history(exchange, q.symbol, sessions)).slice(-sessions);
-			if (bars.length < Math.ceil(sessions * 0.6)) return null;
+			if (!windowCovered(bars.length, sessions)) return null;
 			const best = bestTrade(bars);
 			const dd = maxDrawdown(bars);
 			const first = bars[0] as PriceBar;

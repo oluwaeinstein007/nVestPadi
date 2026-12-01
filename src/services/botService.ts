@@ -1,3 +1,4 @@
+import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
 /**
  * Chat bot commands, shared by Telegram and Discord.
  *
@@ -9,7 +10,7 @@
  *
  * Replies use light markup (**bold**, `code`) that each adapter converts.
  */
-import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
+import { describeCapture } from "../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
 import type { App } from "../app.js";
@@ -376,7 +377,7 @@ export class BotService {
 			const t = mine?.[side];
 			if (!t?.signals) return `${side}: no signals logged yet.`;
 			if (!t.trades) return `${side}: ${t.signals} logged, none finished yet.`;
-			return `${side}: ${t.wins} of ${t.trades} finished signals made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}) vs ${t.baseRate ?? "—"}% for a random entry · ${t.open} open${t.captureTrades ? ` · took ${t.capturePct}% of the best available move` : ""}`;
+			return `${side}: ${t.wins} of ${t.trades} finished signals made money after costs (${t.winRate}%, avg ${pct(t.avgNetReturnPct)}) vs ${t.baseRate ?? "—"}% for a random entry · ${t.open} open${t.captureTrades && t.capturePct !== null ? ` · ${describeCapture(t.capturePct)}` : ""}`;
 		});
 		const recent = r.recent
 			.filter((s) => s.status === "closed")

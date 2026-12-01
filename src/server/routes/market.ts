@@ -9,12 +9,13 @@ import {
 	hindsightWindows,
 	rangeVersusTrade,
 	vsIdeal,
+	windowCovered,
 } from "../../analysis/hindsight.js";
 import { callConfidence, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
 import { MIN_TRADES, SIGNAL_DEFAULTS } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
-import { NotFoundError } from "../../lib/errors.js";
+import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { rateLimiter } from "../../lib/rateLimit.js";
 import { EXCHANGES, type Exchange } from "../../markets/types.js";
 import { ALERT_CONDITIONS } from "../../services/alertService.js";
@@ -150,7 +151,7 @@ export function marketRoutes(r: Router, app: App) {
 		const q = z
 			.object({
 				entry: z.coerce.number().positive("Enter the price you paid."),
-				exit: optionalNumber,
+				exit: z.coerce.number().positive("Sale price must be greater than 0.").optional(),
 				window: z.enum(HINDSIGHT_WINDOWS.map((w) => w.label) as [string, ...string[]]).default("1Y"),
 			})
 			.parse(queryObject(ctx.query));
@@ -158,6 +159,8 @@ export function marketRoutes(r: Router, app: App) {
 		const symbol = (ctx.params.symbol as string).toUpperCase();
 		const sessions = HINDSIGHT_WINDOWS.find((w) => w.label === q.window)?.sessions ?? 252;
 		const bars = (await app.db.market.history(exchange, symbol, sessions)).slice(-sessions);
+		if (!windowCovered(bars.length, sessions))
+			throw new ValidationError(`Only ${bars.length} sessions of history: not enough for a ${q.window} comparison.`);
 		const exit = q.exit ?? bars.at(-1)?.close;
 		const result = exit === undefined ? null : vsIdeal(bars, q.entry, exit, costsFor(exchange));
 		if (!result) throw new NotFoundError("Not enough price history to compare against.");
