@@ -38,6 +38,13 @@ export const NEWS_FEEDS: NewsFeed[] = [
 	{ id: "coindesk", name: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/", market: "CRYPTO" },
 ];
 
+/**
+ * Id of the Yahoo Finance per-ticker feeds in `NEWS_SOURCES`. Yahoo's terms allow its RSS feeds only with the content
+ * unmodified, attributed and linked back, forbid reuse of its services "for any commercial purpose" without permission,
+ * and let Yahoo withdraw a feed at any time. So a hosted (cloud) deployment leaves it off unless the operator opts in.
+ */
+export const YAHOO_SOURCE = "yahoo";
+
 export interface NewsArticle {
 	title: string;
 	url: string;

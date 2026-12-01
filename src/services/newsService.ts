@@ -73,6 +73,8 @@ export class NewsService {
 		private readonly fetch: NewsFetchers = NETWORK,
 		/** Which feeds to read; an operator can drop any publisher with `NEWS_SOURCES`. */
 		private readonly feeds: NewsFeed[] = NEWS_FEEDS,
+		/** Also read Yahoo Finance's per-ticker feeds. */
+		private readonly yahoo = true,
 	) {}
 
 	async sync(now = new Date()): Promise<NewsSyncResult> {
@@ -121,7 +123,7 @@ export class NewsService {
 			}
 		});
 
-		for (const t of await this.tickersDue(now)) {
+		for (const t of this.yahoo ? await this.tickersDue(now) : []) {
 			try {
 				const yahoo = t.exchange === "CRYPTO" ? `${t.symbol}-USD` : t.symbol;
 				await store(await this.fetch.yahoo(yahoo), "Yahoo Finance", t.exchange);

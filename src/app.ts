@@ -8,7 +8,7 @@ import { type Config, describeDatabase } from "./config.js";
 import { TelegramClient } from "./integrations/telegram.js";
 import { errorMessage, logger } from "./lib/logger.js";
 import { CoinGecko } from "./markets/coingecko.js";
-import { NEWS_FEEDS } from "./markets/news.js";
+import { NEWS_FEEDS, YAHOO_SOURCE } from "./markets/news.js";
 import type { Exchange } from "./markets/types.js";
 import { AccountService } from "./services/accountService.js";
 import { AlertService, type TriggeredAlert } from "./services/alertService.js";
@@ -123,7 +123,8 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const news = new NewsService(
 		db,
 		undefined,
-		config.newsSources ? NEWS_FEEDS.filter((f) => config.newsSources?.includes(f.id)) : NEWS_FEEDS,
+		NEWS_FEEDS.filter((f) => config.newsSources.includes(f.id)),
+		config.newsSources.includes(YAHOO_SOURCE),
 	);
 	const funding = new FundingService(db);
 	const insiders = new InsiderService(db, config.secUserAgent);
@@ -300,7 +301,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 				name: "News",
 				status: config.news ? "ok" : "off",
 				detail: config.news
-					? "Publisher RSS feeds (Nairametrics, BusinessDay, Punch, Premium Times, Cointelegraph, CoinDesk) plus Yahoo Finance per ticker, while `serve` runs"
+					? `${config.newsSources.join(", ")} while \`serve --sync-every\` runs${config.newsSources.includes(YAHOO_SOURCE) ? "" : " · Yahoo Finance off (add yahoo to NEWS_SOURCES to opt in; check its terms first)"}`
 					: "NEWS=false",
 			});
 			checks.push({
