@@ -36,22 +36,41 @@ async function quarter(from: Date, to: Date): Promise<Purchase[]> {
 	// Node's fetch gets its connection dropped on these large pages; curl reads them fine.
 	const { stdout } = await run("curl", ["-sS", "-m", "120", "-A", "Mozilla/5.0", url], { maxBuffer: 64 * 1024 * 1024 });
 	const $ = cheerio.load(stdout);
+	// Map cells by header: the market-wide screen has a "Company Name" column a single-ticker screen doesn't.
+	const head = $("table.tinytable thead th")
+		.map((_, c) => $(c).text().replace(/\s+/g, " ").trim())
+		.get();
+	const col = (name: string) => head.indexOf(name);
+	const [FILED, TRADED, TICKER, INSIDER, TITLE, TYPE, PRICE, OWN, VALUE] = [
+		"Filing Date",
+		"Trade Date",
+		"Ticker",
+		"Insider Name",
+		"Title",
+		"Trade Type",
+		"Price",
+		"ΔOwn",
+		"Value",
+	].map(col);
+	if ([FILED, TICKER, TYPE, VALUE].some((i) => i === undefined || i < 0))
+		throw new Error(`unexpected columns: ${head}`);
 	const out: Purchase[] = [];
 	$("table.tinytable tbody tr").each((_, tr) => {
 		const td = $(tr)
 			.find("td")
 			.map((_, c) => $(c).text().trim())
 			.get();
-		if (!td[6]?.startsWith("P")) return;
-		const own = td[10] ?? "";
+		const at = (i: number | undefined) => (i === undefined || i < 0 ? "" : (td[i] ?? ""));
+		if (!at(TYPE).startsWith("P")) return;
+		const own = at(OWN);
 		out.push({
-			filed: (td[1] ?? "").slice(0, 10),
-			traded: td[2] ?? "",
-			ticker: (td[3] ?? "").toUpperCase(),
-			insider: td[4] ?? "",
-			title: td[5] ?? "",
-			price: num(td[7] ?? ""),
-			value: num(td[11] ?? ""),
+			filed: at(FILED).slice(0, 10),
+			traded: at(TRADED),
+			ticker: at(TICKER).toUpperCase(),
+			insider: at(INSIDER),
+			title: at(TITLE),
+			price: num(at(PRICE)),
+			value: num(at(VALUE)),
 			ownChangePct: /^[+-]?\d/.test(own) ? num(own) : null,
 		});
 	});

@@ -5,6 +5,8 @@
  * history it holds and on the live record of signals it has logged and scored. The status follows the evidence:
  *
  * - proven: the long-run research showed an edge, and nothing recent contradicts it;
+ * - promising: the full record falls short, but the most recent years of it show a clear edge — said plainly, and
+ *   not presented as backed;
  * - fading: recent results are below a random entry (but not yet clearly so) — shown as a warning;
  * - suspended: recent or live results are clearly worse than a random entry — calls are still logged (so the rule
  *   can earn its way back) but no longer presented as backed;
@@ -36,7 +38,7 @@ export interface EdgeStat {
 	t: number | null;
 }
 
-export type EdgeStatus = "proven" | "fading" | "suspended" | "unproven";
+export type EdgeStatus = "proven" | "fading" | "promising" | "suspended" | "unproven";
 
 export interface EdgeCheck {
 	side: Side;
@@ -103,6 +105,10 @@ function liveZ(wins: number, trades: number, baseRatePct: number): number {
 	return (wins / trades - p0) / Math.sqrt((p0 * (1 - p0)) / trades);
 }
 
+const signed = (x: number) => `${x >= 0 ? "+" : ""}${x}%`;
+const record = (e: Pick<Evidence, "winRate" | "baseRate" | "excessPct">) =>
+	`${e.winRate}% vs ${e.baseRate}% made money after costs, ${signed(e.excessPct)} a trade`;
+
 export function checkEdge(
 	side: Side,
 	evidence: Evidence | null,
@@ -110,11 +116,17 @@ export function checkEdge(
 	live: EdgeCheck["live"],
 ): EdgeCheck {
 	const base = { side, evidence, recent, live };
-	if (!evidence || evidence.t < EDGE_T) {
+	const random = `a random ${side === "BUY" ? "entry" : "exit"}`;
+	const proven = evidence !== null && evidence.t >= EDGE_T;
+	const promising = !proven && evidence !== null && evidence.excessPct > 0 && (evidence.recent?.t ?? 0) >= EDGE_T;
+	if (!evidence || (!proven && !promising)) {
 		return {
 			...base,
 			status: "unproven",
-			note: `No ${side} rule has beaten a random ${side === "BUY" ? "entry" : "exit"} in this market in our tests, so treat these signals as information, not an edge.`,
+			note:
+				evidence && evidence.t <= -EDGE_T
+					? `In our tests these ${side} signals did worse than ${random} (${evidence.sample}: ${record(evidence)}). Treat them as information, not an edge.`
+					: `No ${side} rule has beaten ${random} in this market in our tests, so treat these signals as information, not an edge.`,
 		};
 	}
 	const liveBad =
@@ -127,20 +139,41 @@ export function checkEdge(
 			...base,
 			status: "suspended",
 			note: liveBad
-				? `Live results have been clearly worse than a random entry (${live?.wins} of ${live?.trades} made money vs ${live?.baseRate}% expected by chance), so these signals are no longer presented as backed until they recover.`
-				: `Over the recent history this rule has done clearly worse than a random entry (${recent?.excessPct}% a trade), so its signals are no longer presented as backed until it recovers.`,
+				? `Live results have been clearly worse than ${random} (${live?.wins} of ${live?.trades} made money vs ${live?.baseRate}% expected by chance), so these signals are no longer presented as backed until they recover.`
+				: `Over the recent history this rule has done clearly worse than ${random} (${recent?.excessPct}% a trade), so its signals are no longer presented as backed until it recovers.`,
+		};
+	}
+	if (promising) {
+		const r = evidence.recent as NonNullable<Evidence["recent"]>;
+		return {
+			...base,
+			status: "promising",
+			note: `Beat ${random} over ${r.sample} (${record(r)}), but not clearly over the full ${evidence.sample} record, so it isn't proven yet.`,
 		};
 	}
 	if (recent && recent.excessPct < 0 && (recent.t ?? 0) <= FADE_T) {
 		return {
 			...base,
 			status: "fading",
-			note: `The long-run edge holds, but recently this rule has trailed a random entry (${recent.excessPct}% a trade over ${recent.months} months). Watch it.`,
+			note: `The long-run edge holds, but recently this rule has trailed ${random} (${recent.excessPct}% a trade over ${recent.months} months). Watch it.`,
 		};
 	}
 	return {
 		...base,
 		status: "proven",
-		note: `Beat a random entry over ${evidence.sample} (${evidence.winRate}% vs ${evidence.baseRate}% made money after costs, ${evidence.excessPct >= 0 ? "+" : ""}${evidence.excessPct}% a trade), and recent results don't contradict it.`,
+		note: `Beat ${random} over ${evidence.sample} (${record(evidence)}), and recent results don't contradict it.`,
 	};
+}
+
+const LABELS: Record<EdgeStatus, string> = {
+	proven: "Proven edge",
+	fading: "Edge fading",
+	promising: "Promising, not proven",
+	suspended: "Edge suspended",
+	unproven: "No proven edge",
+};
+
+/** "Proven edge: beat a random entry over …" — the status and its reason, for text channels. */
+export function describeEdge(e: EdgeCheck): string {
+	return `${LABELS[e.status]}: ${e.note}`;
 }

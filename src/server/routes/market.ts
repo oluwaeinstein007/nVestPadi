@@ -118,17 +118,20 @@ export function marketRoutes(r: Router, app: App) {
 	r.get("/api/securities/:exchange/:symbol", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const report = await app.market.report(ctx.params.symbol as string, exchange);
-		const [history, watched, confidence] = await Promise.all([
+		const [history, watched, confidence, summary] = await Promise.all([
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
 			report.call ? callConfidence(app.db, exchange, report.call) : null,
+			signalSummary(app.db, exchange),
 		]);
+		// Whether the market's rule still beats a random entry, per side (see analysis/edge.ts).
+		const edge = { BUY: summary.BUY.edge, SELL: summary.SELL.edge, rule: ruleInfo(exchange) };
 		const costs = costsFor(exchange);
 		const hindsight = {
 			windows: hindsightWindows(history, costs),
 			range: rangeVersusTrade(history.slice(-252)),
 		};
-		return { report, history, watched, confidence, hindsight };
+		return { report, history, watched, confidence, hindsight, edge };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------

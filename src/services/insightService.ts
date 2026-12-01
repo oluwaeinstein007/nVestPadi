@@ -7,6 +7,7 @@
  * The model is instructed to answer only from that context and cite it.
  */
 import type { AIProvider } from "../ai/provider.js";
+import { describeEdge } from "../analysis/edge.js";
 import { signalIdeas, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
 import { reportToText } from "../analysis/report.js";
@@ -138,9 +139,11 @@ export class InsightService {
 						})
 						.join("; ");
 					const m = (await signalSummary(this.db, exchange))[side];
-					const overall = m.trades
-						? ` Across the market, past ${side} signals worked ${m.winRate}% of ${m.trades} vs ${m.baseRate}% for a random entry (${m.verdict === "better" ? "better than chance" : m.verdict === "worse" ? "worse than chance" : "not clearly better than chance"}).`
-						: "";
+					const overall = `${
+						m.trades
+							? ` Across the market, past ${side} signals worked ${m.winRate}% of ${m.trades} vs ${m.baseRate}% for a random entry (${m.verdict === "better" ? "better than chance" : m.verdict === "worse" ? "worse than chance" : "not clearly better than chance"}).`
+							: ""
+					} ${describeEdge(m.edge)}`;
 					context.push({
 						title: `${exchange} current ${side} signals`,
 						source: `${exchange}:signals`,

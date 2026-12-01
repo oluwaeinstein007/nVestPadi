@@ -9,10 +9,11 @@
  *
  * What the research found (Dec 2026):
  * - NGX: a new 50-session high above the 200-day average beat a random entry in every period tested.
- * - Crypto: no price pattern did, once coins moving together were accounted for. Futures funding did: when traders
- *   pay an unusually high price to bet on a fall (funding in its bottom 10% for the past six months), the coin tended
- *   to bounce over the following week — in every year 2020–2026 and for 18 of 23 coins.
- * - US: no price pattern beat a random entry after 2021 (the short-term dip-buying edges of the 2010s have faded).
+ * - Crypto: no price pattern did; breakouts did clearly worse. Futures funding came closest: when traders pay an
+ *   unusual premium to bet on a fall (funding in its bottom 10% of the past six months), coins beat a random entry
+ *   clearly from 2022 on (t 3.5), but not over the full 2020–2026 record (t 1.2) — "promising", not proven.
+ * - US: no price pattern beat a random entry after 2021 (the short-term dip-buying edges of the 2010s have faded),
+ *   and breakouts did worse than random.
  * - SELL signals: none had an edge in any market; they're still shown (and close BUY trades) but flagged.
  */
 import { round } from "../lib/util.js";
@@ -48,6 +49,8 @@ export interface Evidence {
 	excessPct: number;
 	/** Month-clustered t-statistic of that excess; ≥ 2 counts as an edge. */
 	t: number;
+	/** The same for the most recent stretch, when it tells a different story from the full record. */
+	recent?: Omit<Evidence, "recent">;
 }
 
 export interface SignalRule {
@@ -117,6 +120,7 @@ export function fundingStrategy(bars: PriceBar[], context: SignalContext): Tradi
 	return out;
 }
 
+/** The breakout rule with no market's evidence attached (tests, research). */
 export const BREAKOUT_RULE: SignalRule = {
 	id: "breakout-50/200",
 	name: "50-session breakout",
@@ -126,11 +130,50 @@ export const BREAKOUT_RULE: SignalRule = {
 	evidence: { BUY: null, SELL: null },
 };
 
+// Evidence: `scripts/backtest/evidence.ts` on daily history to Nov 2026 (NGX: afx; US and crypto: Yahoo; funding:
+// Binance), after each market's default trading costs.
 export const NGX_RULE: SignalRule = {
 	...BREAKOUT_RULE,
 	evidence: {
-		BUY: { sample: "2017–2026, 28 NGX large caps", trades: 0, winRate: 0, baseRate: 0, excessPct: 0, t: 0 },
-		SELL: null,
+		BUY: {
+			sample: "2017–2026, 28 NGX large caps",
+			trades: 1095,
+			winRate: 53.2,
+			baseRate: 47.5,
+			excessPct: 0.74,
+			t: 2.1,
+		},
+		SELL: {
+			sample: "2017–2026, 28 NGX large caps",
+			trades: 649,
+			winRate: 36.5,
+			baseRate: 42.3,
+			excessPct: -0.75,
+			t: -2.3,
+		},
+	},
+};
+
+/** US stocks: no rule beat a random entry after 2021, so the breakout stays as information only. */
+export const US_RULE: SignalRule = {
+	...BREAKOUT_RULE,
+	evidence: {
+		BUY: {
+			sample: "2017–2026, 36 large US stocks and ETFs",
+			trades: 1769,
+			winRate: 47.1,
+			baseRate: 50.6,
+			excessPct: -0.86,
+			t: -4.1,
+		},
+		SELL: {
+			sample: "2017–2026, 36 large US stocks and ETFs",
+			trades: 984,
+			winRate: 38.1,
+			baseRate: 41.7,
+			excessPct: -0.63,
+			t: -2.6,
+		},
 	},
 };
 
@@ -143,14 +186,22 @@ export const FUNDING_RULE: SignalRule = {
 	needs: "funding",
 	strategy: fundingStrategy,
 	evidence: {
-		BUY: { sample: "2020–2026, 23 coins", trades: 0, winRate: 0, baseRate: 0, excessPct: 0, t: 0 },
+		BUY: {
+			sample: "2020–2026, 23 coins",
+			trades: 1270,
+			winRate: 44.8,
+			baseRate: 40.9,
+			excessPct: 0.99,
+			t: 1.2,
+			recent: { sample: "2022–2026, 23 coins", trades: 1079, winRate: 44, baseRate: 40.3, excessPct: 1.43, t: 3.5 },
+		},
 		SELL: null,
 	},
 };
 
 const RULES: Record<Exchange, SignalRule> = {
 	NGX: NGX_RULE,
-	US: BREAKOUT_RULE,
+	US: US_RULE,
 	CRYPTO: FUNDING_RULE,
 };
 
@@ -159,4 +210,4 @@ export function ruleFor(exchange: Exchange): SignalRule {
 }
 
 /** Every rule id that has ever been used for a market, newest first (the live record is kept per rule). */
-export const ALL_RULES: SignalRule[] = [NGX_RULE, FUNDING_RULE, BREAKOUT_RULE];
+export const ALL_RULES: SignalRule[] = [NGX_RULE, US_RULE, FUNDING_RULE];

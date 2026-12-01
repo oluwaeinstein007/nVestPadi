@@ -11,6 +11,7 @@
  */
 import { costsFor } from "../analysis/costs.js";
 import { type DividendEvent, dividendCalendar, dividendSummary } from "../analysis/dividends.js";
+import { describeEdge } from "../analysis/edge.js";
 import { HINDSIGHT_WINDOWS, describeCapture, hindsightWindows, vsIdeal } from "../analysis/hindsight.js";
 import { signalIdeas, signalSummary } from "../analysis/ideas.js";
 import { marketOverview } from "../analysis/market.js";
@@ -294,9 +295,14 @@ export class BotService {
 				: m.verdict === "worse"
 					? "worse than chance"
 					: "not clearly better than chance";
-		const record = m.trades
-			? `Past ${side} signals here made money after costs ${m.winRate}% of ${m.trades} times vs ${m.baseRate}% for a random ${side === "BUY" ? "entry" : "exit"}: ${verdict}.`
-			: "";
+		const record = [
+			describeEdge(m.edge),
+			m.trades
+				? `Over the history held here, past ${side} signals made money after costs ${m.winRate}% of ${m.trades} times vs ${m.baseRate}% for a random ${side === "BUY" ? "entry" : "exit"}: ${verdict}.`
+				: "",
+		]
+			.filter(Boolean)
+			.join("\n");
 		const backed = ideas.filter((i) => i.evidence === "backed").slice(0, 8);
 		const lines = backed.map((i) => {
 			const p = i.call.plan;

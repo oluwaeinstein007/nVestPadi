@@ -131,6 +131,9 @@ svg {
 .down {
 	color: var(--down);
 }
+.warn {
+	color: var(--warn);
+}
 .skip {
 	position: absolute;
 	left: -999px;
