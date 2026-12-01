@@ -199,6 +199,15 @@ To run the tests against a real Postgres: `TEST_DATABASE_URL=postgres://postgres
 
 `nvest <command> [options]`. Every command supports `--json` and `--verbose`. Run `nvest help <command>` for details.
 
+`nvest` is a script inside the project, not a global command. From the project folder, run it through pnpm:
+
+```bash
+pnpm nvest factors --exchange NGX
+pnpm nvest sync ngx --backfill
+```
+
+Every `nvest …` in this README means `pnpm nvest …`. To type plain `nvest` anywhere, build and link it once with `pnpm build && pnpm link --global` (and run `pnpm build` again after pulling updates). A "command not found" error means it isn't linked: use `pnpm nvest`.
+
 | Command | Description |
 |---|---|
 | `sync [ngx\|us\|crypto\|all]` | Fetch the latest session, store it, index it and check every account's alerts. `--backfill` fills missing history; `--symbols A,B` `--no-index` `--every MIN` |
@@ -387,7 +396,7 @@ Each market has its own rule ([`src/analysis/rules.ts`](src/analysis/rules.ts)),
 - **Two sources, kept apart.** Replay (the same rules over stored prices, price factors only) is hindsight and never changes a number. Live results (immutable, news included) are the only evidence that does: a proven factor moves a signal's displayed chance by half the measured gap, at most 6 points per factor and 10 in total, and the card says so.
 - **Tone** ([`src/analysis/sentiment.ts`](src/analysis/sentiment.ts)) is a hand-written finance word list with phrases ("dividend cut") and negation, offline and deterministic. It reads wording, not facts.
 - **News sources** are publishers' own RSS feeds and Yahoo Finance's per-ticker feed. Google News RSS is deliberately not used (its terms allow personal feed readers only). Every feed's `robots.txt` permits reading it, but that isn't a licence: a commercial deployment should check each publisher's terms and can switch any off with `NEWS_SOURCES`. Stories link to the publisher and only a headline and 300-character snippet are kept.
-- **Running the replay yourself.** `nvest factors --exchange NGX` prints both tables. The NGX replay needs about two years of NGX history, which the afx source supplies (`nvest sync ngx --backfill`); where that host is unreachable the table stays at "collecting evidence".
+- **Running the replay yourself.** `pnpm nvest factors --exchange NGX` prints both tables. The NGX replay needs about two years of NGX history, which the afx source supplies (`pnpm nvest sync ngx --backfill`, several minutes); where that host is unreachable the table stays at "collecting evidence".
 
 ### Live track record
 
