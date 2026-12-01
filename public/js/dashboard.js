@@ -78,7 +78,8 @@ async function loadMarket() {
 			: `${fmtCompact(m.totalVolume)} shares`
 		: "";
 
-	const traded = m.sectors.filter((s) => s.advancers + s.decliners > 0);
+	// "Other" is stocks without a sector yet (e.g. just added), not a sector, so it isn't ranked.
+	const traded = m.sectors.filter((s) => s.advancers + s.decliners > 0 && s.sector !== "Other");
 	const best = traded[0];
 	const worst = traded.at(-1);
 	$("#best-sector").textContent = best?.sector ?? "—";

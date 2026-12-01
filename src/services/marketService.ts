@@ -97,16 +97,21 @@ export class MarketService {
 		return { exchange, securities: snapshot.securities.length, bars: snapshot.bars.length, date, indexed, failed };
 	}
 
-	/** Sector, industry, market cap and venue for US stocks — refreshed at most once a day. */
+	/**
+	 * Sector, industry, market cap and venue for US stocks — refreshed once a day, and again the same day when stocks
+	 * were added since (insider discovery), so they don't show as sector "Other" until tomorrow.
+	 */
 	async enrichUsListings(force = false): Promise<number> {
 		const key = `enrich:US:${isoDate(new Date())}`;
-		if (!force && (await this.db.jobs.get(key))) return 0;
+		const known = new Set((await this.db.market.allSymbols()).filter((s) => s.exchange === "US").map((s) => s.symbol));
+		const coveredToday = await this.db.jobs.get(key);
+		if (!force && coveredToday && Number(coveredToday.split("/")[1] ?? 0) >= known.size) return 0;
 		const listings = await fetchUsListings();
 		if (listings.size === 0) return 0;
-		const known = new Set((await this.db.market.allSymbols()).filter((s) => s.exchange === "US").map((s) => s.symbol));
 		const relevant = new Map([...listings].filter(([symbol]) => known.has(symbol)));
 		const updated = await this.db.market.enrichSecurities("US", relevant);
-		await this.db.jobs.set(key, String(updated));
+		// "updated/known": how many were enriched, and out of how many stocks then.
+		await this.db.jobs.set(key, `${updated}/${known.size}`);
 		logger.info("US listings enriched", { updated });
 		return updated;
 	}

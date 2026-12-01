@@ -69,8 +69,10 @@ export class DigestService {
 		if (o.count === 0 || !o.date) return null;
 		const currency = exchange === "NGX" ? "NGN" : "USD";
 		const line = (q: (typeof o.gainers)[number]) => `${q.symbol} ${money(q.close, currency)} (${pct(q.changePct)})`;
-		const best = o.sectors.find((s) => s.advancers + s.decliners > 0);
-		const worst = [...o.sectors].reverse().find((s) => s.advancers + s.decliners > 0);
+		// "Other" holds stocks without a sector yet, so it isn't ranked as one.
+		const ranked = o.sectors.filter((s) => s.advancers + s.decliners > 0 && s.sector !== "Other");
+		const best = ranked[0];
+		const worst = ranked.at(-1);
 		return [
 			`**${MARKET_NAMES[exchange]} — ${exchange === "CRYPTO" ? "24h" : "session"} ${o.date}**`,
 			`▲ ${o.advancers} advancers · ▼ ${o.decliners} decliners · ${o.unchanged} unchanged`,
