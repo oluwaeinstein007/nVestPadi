@@ -79,6 +79,9 @@ export interface ReportedItem {
 }
 
 const WEEK_MS = 7 * 86_400_000;
+// Written out wherever they're needed: PostgreSQL doesn't allow a select alias inside an ORDER BY expression.
+const LIKES = "(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)";
+const COMMENTS = "(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.hidden_at IS NULL)";
 const REPORT_TABLES = { post: "posts", comment: "comments" } as const;
 
 /** Posts, comments, likes and reports. */
@@ -110,8 +113,8 @@ export class CommunityRepository {
 	private select(viewerId: number) {
 		return {
 			sql: `SELECT p.*, u.name AS author_name,
-					(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
-					(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.hidden_at IS NULL) AS comments,
+					${LIKES} AS likes,
+					${COMMENTS} AS comments,
 					(SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked
 				FROM posts p JOIN users u ON u.id = p.user_id`,
 			params: [viewerId] as Param[],
@@ -149,7 +152,7 @@ export class CommunityRepository {
 			where.push("p.id < ?");
 			params.push(filter.before);
 		}
-		const order = top ? "(likes + 2 * comments) DESC, p.id DESC" : "p.id DESC";
+		const order = top ? `(${LIKES} + 2 * ${COMMENTS}) DESC, p.id DESC` : "p.id DESC";
 		params.push(Math.min(100, Math.max(1, filter.limit ?? 20)));
 		const rows = await this.db.all(
 			`${q.sql} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order} LIMIT ?`,
