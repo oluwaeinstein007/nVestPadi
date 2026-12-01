@@ -1,3 +1,4 @@
+import type { FactorReadings, ScoredTrade } from "../../analysis/factors.js";
 import type { Side } from "../../analysis/signals.js";
 import type { Exchange } from "../../markets/types.js";
 import type { Database, Param, Row } from "../database.js";
@@ -34,6 +35,8 @@ export interface LoggedSignal {
 	baseRate: number | null;
 	pastTrades: number;
 	pastWinRate: number | null;
+	/** News tone, market trend and the other context read when the signal was logged; null for older rows. */
+	factors: FactorReadings | null;
 	/** pending: waiting for the entry session. open: entered, not exited. closed: scored. */
 	status: LoggedStatus;
 	entryDate: string | null;
@@ -103,6 +106,7 @@ const COLUMNS: [keyof NewLoggedSignal, string][] = [
 	["baseRate", "base_rate"],
 	["pastTrades", "past_trades"],
 	["pastWinRate", "past_win_rate"],
+	["factors", "factors"],
 ];
 
 /** The live signal ledger: append-only while pending/open, frozen once closed. */
@@ -115,7 +119,7 @@ export class SignalLogRepository {
 			`INSERT INTO signal_log (${COLUMNS.map(([, c]) => c).join(", ")}, logged_at)
 			 VALUES (${COLUMNS.map(() => "?").join(", ")}, ?)
 			 ON CONFLICT (exchange, symbol, side, rule, signal_date) DO NOTHING`,
-			[...COLUMNS.map(([k]) => s[k] as Param), timestamp()],
+			[...COLUMNS.map(([k]) => (k === "factors" ? json(s.factors) : (s[k] as Param))), timestamp()],
 		);
 		return r.changes > 0;
 	}
@@ -172,6 +176,24 @@ export class SignalLogRepository {
 		return rows.map(toLogged);
 	}
 
+	/**
+	 * Closed signals with their factor readings, as they were when logged (older rows without readings are left out):
+	 * the live evidence for which context factors matter.
+	 */
+	async scoredFactors(exchange: Exchange, rule: string): Promise<ScoredTrade[]> {
+		const rows = await this.db.all(
+			`SELECT factors, net_return_pct FROM signal_log
+			 WHERE exchange = ? AND rule = ? AND status = 'closed' AND factors IS NOT NULL AND net_return_pct IS NOT NULL`,
+			[exchange, rule],
+		);
+		const out: ScoredTrade[] = [];
+		for (const r of rows) {
+			const f = parseFactors(r.factors);
+			if (f) out.push({ flags: f.flags, win: Number(r.net_return_pct) > 0 });
+		}
+		return out;
+	}
+
 	/** Closed live outcomes per side for one market and rule set: wins are profits after costs. */
 	async outcomes(exchange: Exchange, rule: string): Promise<Record<Side, { wins: number; trades: number }>> {
 		const rows = await this.db.all(
@@ -210,6 +232,7 @@ function toLogged(r: Row): LoggedSignal {
 		baseRate: num(r.base_rate),
 		pastTrades: Number(r.past_trades),
 		pastWinRate: num(r.past_win_rate),
+		factors: parseFactors(r.factors),
 		status: r.status as LoggedStatus,
 		entryDate: str(r.entry_date),
 		entryPrice: num(r.entry_price),
@@ -222,4 +245,16 @@ function toLogged(r: Row): LoggedSignal {
 		netReturnPct: num(r.net_return_pct),
 		sessions: num(r.sessions),
 	};
+}
+
+const json = (v: unknown): string | null => (v === null || v === undefined ? null : JSON.stringify(v));
+
+function parseFactors(raw: unknown): FactorReadings | null {
+	if (typeof raw !== "string" || !raw) return null;
+	try {
+		const f = JSON.parse(raw) as FactorReadings;
+		return f && typeof f === "object" && f.flags && typeof f.flags === "object" ? f : null;
+	} catch {
+		return null;
+	}
 }

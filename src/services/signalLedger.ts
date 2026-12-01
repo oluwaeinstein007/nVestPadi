@@ -125,6 +125,7 @@ export class SignalLedger {
 				baseRate: i.confidence.baseRate,
 				pastTrades: t.trades,
 				pastWinRate: t.winRate,
+				factors: i.factors,
 			});
 			if (isNew) added++;
 		}

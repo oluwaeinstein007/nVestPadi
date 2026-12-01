@@ -11,7 +11,7 @@ import {
 	vsIdeal,
 	windowCovered,
 } from "../../analysis/hindsight.js";
-import { callConfidence, signalIdeas, signalSummary } from "../../analysis/ideas.js";
+import { callOutlook, factorReport, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, marketOverview, screen } from "../../analysis/market.js";
 import { MIN_TRADES, SIGNAL_DEFAULTS } from "../../analysis/signals.js";
 import type { App } from "../../app.js";
@@ -83,6 +83,21 @@ export function marketRoutes(r: Router, app: App) {
 		{ access: "public", limit: rateLimiter(60, 60_000) },
 	);
 
+	// -- Public: do news and market context improve the odds? (live and replayed evidence) ------------
+	const factorCache = new Map<Exchange, { at: number; data: unknown }>();
+	r.get(
+		"/api/public/factors",
+		async (ctx) => {
+			const exchange = exchangeSchema.parse(ctx.query.get("exchange") ?? "NGX");
+			const cached = factorCache.get(exchange);
+			if (cached && Date.now() - cached.at < SNAPSHOT_TTL_MS) return cached.data;
+			const data = await factorReport(app.db, exchange);
+			factorCache.set(exchange, { at: Date.now(), data });
+			return data;
+		},
+		{ access: "public", limit: rateLimiter(30, 60_000) },
+	);
+
 	// -- Market ----------------------------------------------------------------------
 	r.get("/api/market", ({ query }) =>
 		marketOverview(
@@ -117,17 +132,18 @@ export function marketRoutes(r: Router, app: App) {
 	r.get("/api/securities/:exchange/:symbol", async (ctx) => {
 		const exchange = exchangeSchema.parse(ctx.params.exchange);
 		const report = await app.market.report(ctx.params.symbol as string, exchange);
-		const [history, watched, confidence] = await Promise.all([
+		const [history, watched] = await Promise.all([
 			app.db.market.history(exchange, report.security.symbol, 730),
 			app.watchlists.has(ctx.user, exchange, report.security.symbol),
-			report.call ? callConfidence(app.db, exchange, report.call) : null,
 		]);
+		const call = report.call ? await callOutlook(app.db, exchange, report.security.symbol, report.call, history) : null;
+		const confidence = call?.confidence ?? null;
 		const costs = costsFor(exchange);
 		const hindsight = {
 			windows: hindsightWindows(history, costs),
 			range: rangeVersusTrade(history.slice(-252)),
 		};
-		return { report, history, watched, confidence, hindsight };
+		return { report, history, watched, confidence, outlook: call?.outlook ?? [], hindsight };
 	});
 
 	// -- Hindsight: the best trade and worst fall in the past, and how a position compares ----------
