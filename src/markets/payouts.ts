@@ -119,11 +119,41 @@ export interface StakingYield {
 
 /** DefiLlama pool ids of large liquid-staking tokens (verified Dec 2026). A pool that disappears is just skipped. */
 export const STAKING_POOLS = [
-	{ symbol: "ETH", network: "Ethereum", token: "stETH", protocol: "Lido", pool: "747c1d2a-c668-4682-b9f9-296708a3dd90" },
-	{ symbol: "ETH", network: "Ethereum", token: "rETH", protocol: "Rocket Pool", pool: "d4b3c522-6127-4b89-bedf-83641cdcd2eb" },
-	{ symbol: "SOL", network: "Solana", token: "JitoSOL", protocol: "Jito", pool: "0e7d0722-9054-4907-8593-567b353c0900" },
-	{ symbol: "AVAX", network: "Avalanche", token: "sAVAX", protocol: "BENQI", pool: "3790c3e5-8644-4f6b-8feb-12434d8b99f9" },
-	{ symbol: "BNB", network: "BNB Chain", token: "slisBNB", protocol: "Lista", pool: "50bb5f69-85ea-4f70-81da-3661a1633fc4" },
+	{
+		symbol: "ETH",
+		network: "Ethereum",
+		token: "stETH",
+		protocol: "Lido",
+		pool: "747c1d2a-c668-4682-b9f9-296708a3dd90",
+	},
+	{
+		symbol: "ETH",
+		network: "Ethereum",
+		token: "rETH",
+		protocol: "Rocket Pool",
+		pool: "d4b3c522-6127-4b89-bedf-83641cdcd2eb",
+	},
+	{
+		symbol: "SOL",
+		network: "Solana",
+		token: "JitoSOL",
+		protocol: "Jito",
+		pool: "0e7d0722-9054-4907-8593-567b353c0900",
+	},
+	{
+		symbol: "AVAX",
+		network: "Avalanche",
+		token: "sAVAX",
+		protocol: "BENQI",
+		pool: "3790c3e5-8644-4f6b-8feb-12434d8b99f9",
+	},
+	{
+		symbol: "BNB",
+		network: "BNB Chain",
+		token: "slisBNB",
+		protocol: "Lista",
+		pool: "50bb5f69-85ea-4f70-81da-3661a1633fc4",
+	},
 ] as const;
 
 interface PoolChart {
@@ -134,7 +164,10 @@ interface PoolChart {
 export async function fetchStakingYields(): Promise<StakingYield[]> {
 	const results = await Promise.allSettled(
 		STAKING_POOLS.map(async (p): Promise<StakingYield> => {
-			const chart = await getJson<PoolChart>(`https://yields.llama.fi/chart/${p.pool}`, { timeoutMs: 20_000, retries: 1 });
+			const chart = await getJson<PoolChart>(`https://yields.llama.fi/chart/${p.pool}`, {
+				timeoutMs: 20_000,
+				retries: 1,
+			});
 			const last = [...(chart.data ?? [])].reverse().find((point) => typeof point.apy === "number");
 			if (!last || last.apy == null) throw new Error(`no rate for ${p.token}`);
 			return {

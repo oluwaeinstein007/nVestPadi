@@ -81,7 +81,8 @@ export class PayoutService {
 		});
 		await this.db.listedDividends.upsert("US", found);
 		result.stored = found.length;
-		if (result.errors.length) logger.warn("US dividend calendar sync incomplete", { errors: result.errors.slice(0, 5) });
+		if (result.errors.length)
+			logger.warn("US dividend calendar sync incomplete", { errors: result.errors.slice(0, 5) });
 		return result;
 	}
 

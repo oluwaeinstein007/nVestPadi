@@ -241,7 +241,12 @@ export function marketRoutes(r: Router, app: App) {
 	// -- Dividends (NGX notices, US ex-dividend calendar), crypto staking yields, and NGX filings -------------------------
 	r.get("/api/dividends", ({ query }) => {
 		const exchange = exchangeSchema.parse(query.get("exchange") ?? "NGX");
-		return dividendCalendar(app.db, exchange).then((events) => ({ events, settlementDays: settlementDays(exchange) }));
+		return dividendCalendar(app.db, exchange).then((events) => {
+			// A new install (or an upgrade) has no US calendar until the next US sync: start one now rather than wait.
+			// It's throttled to once every few hours, so asking again is cheap.
+			if (exchange === "US" && !events.length) void app.payouts.sync().catch(() => undefined);
+			return { events, settlementDays: settlementDays(exchange) };
+		});
 	});
 	r.get("/api/staking", async () => ({ yields: await app.payouts.stakingYields() }));
 	r.get("/api/securities/:exchange/:symbol/dividends", async (ctx) => {

@@ -25,7 +25,6 @@ const state = {
 	exchange: store.get("nvest.exchange", null),
 	movers: "gainers",
 	signalSide: "BUY",
-	signalsAll: false,
 	market: null,
 	status: null,
 	account: null,
@@ -49,6 +48,11 @@ async function loadMarket() {
 	const m = await api(`/api/market?exchange=${state.exchange}&top=8`);
 	state.market = m;
 	$("#session").textContent = m.date ? (isCrypto() ? `24h · ${m.date}` : `Session ${m.date}`) : "";
+	$("#page-sub").textContent = m.date
+		? isCrypto()
+			? `Rolling 24-hour change · updated ${m.date}`
+			: `Session ${m.date} · ${state.exchange === "NGX" ? "prices delayed" : "near-live prices"}`
+		: "";
 	$("#session").title = isCrypto()
 		? "Rolling 24-hour change, refreshed every few minutes"
 		: state.exchange === "NGX"
@@ -282,8 +286,7 @@ function successBadge(track, minTrades) {
 function confidenceBadge(c) {
 	if (!c) return "";
 	const cls = { high: "good", medium: "thin", low: "weak" }[c.level];
-	const title = `Estimated ${c.probability}% chance of a profit after trading costs (90% range ${c.low}–${c.high}%; a random entry: ${c.baseRate ?? "—"}%). ${c.level[0].toUpperCase()}${c.level.slice(1)} confidence, from ${c.basis.own} past signals on this one, ${c.basis.market} across the market and ${c.basis.live} live results.`;
-	return `<span class="rate ${cls}" title="${esc(title)}">${c.probability}% <small>${c.level}</small></span>`;
+	return `<span class="rate ${cls}" title="${esc(confidenceTitle(c))}">${c.probability}% <small>${c.level}</small></span>`;
 }
 
 function confidenceSentence(c) {
@@ -581,7 +584,8 @@ function renderSecurity({ report: r, history, watched, confidence, outlook, hind
 		${hindsightSection(hindsight, cur)}
 		<h3>How much to buy?</h3>
 		${sizerSection(r)}
-		${s.exchange === "NGX" ? '<h3>Dividends</h3><div id="d-dividends"><div class="skeleton"></div></div><h3>Filings</h3><div id="d-filings"><div class="skeleton"></div></div>' : ""}
+		${s.exchange === "NGX" || s.exchange === "US" ? '<h3>Dividends</h3><div id="d-dividends"><div class="skeleton"></div></div>' : ""}
+		${s.exchange === "NGX" ? '<h3>Filings</h3><div id="d-filings"><div class="skeleton"></div></div>' : ""}
 		<h3>Indicators</h3>
 		<div class="indicators">
 			${ind("Trend", esc(r.trend), "From 20/50-day moving averages")}
@@ -800,6 +804,14 @@ function renderSecurity({ report: r, history, watched, confidence, outlook, hind
 // Signals
 // ---------------------------------------------------------------------------
 
+/** A cached response younger than this isn't re-fetched when its market or side is shown again. */
+const SIGNAL_FRESH_MS = 60_000;
+/** Ideas per group before "Show N more". */
+const GROUP_LIMIT = 20;
+/** Per market: the last response. Switching side or market paints from it at once, then refreshes behind it. */
+const signalCache = new Map();
+const expandedGroups = new Set();
+
 /** A small warning on a signal list row when something in its context cuts against the call. */
 function caution(i) {
 	const notes = (i.outlook ?? []).filter((n) => n.lean === "cautions");
@@ -808,57 +820,152 @@ function caution(i) {
 		: "";
 }
 
-async function loadSignals() {
-	const box = $("#signals");
+/** Stop, price and target on one bar: red where the trade loses, green where it wins. */
+function ladder(i, side, cur) {
+	const p = i.call.plan;
+	if (!p) return '<span class="muted small">No stop or target yet</span>';
+	const lo = Math.min(p.stop, p.target, i.close);
+	const span = Math.max(p.stop, p.target, i.close) - lo || 1;
+	const now = ((i.close - lo) / span) * 100;
+	const [leftCls, rightCls] = side === "BUY" ? ["risk", "reward"] : ["reward", "risk"];
+	const [left, right] = side === "BUY" ? [p.stop, p.target] : [p.target, p.stop];
+	const risk = Math.abs(i.close - p.stop);
+	const reward = Math.abs(p.target - i.close);
+	const ratio = risk > 0 ? reward / risk : null;
+	const title = `Entry ${cur}${fmtPrice(i.close)} · stop ${cur}${fmtPrice(p.stop)} · target ${cur}${fmtPrice(p.target)}${ratio ? ` · wins ${ratio.toFixed(1)}× what it risks` : ""}`;
+	return `<span class="ladder" title="${esc(title)}">
+		<span class="ladder-bar"><i class="${leftCls}" style="width:${now}%"></i><i class="${rightCls}" style="width:${100 - now}%"></i><b style="left:${now}%"></b></span>
+		<span class="ladder-labels"><span>${side === "BUY" ? "stop" : "target"} ${cur}${fmtPrice(left)}</span>${ratio ? `<span class="ratio">1 : ${ratio.toFixed(1)}</span>` : ""}<span>${side === "BUY" ? "target" : "stop"} ${cur}${fmtPrice(right)}</span></span>
+	</span>`;
+}
+
+function confidenceTitle(c) {
+	return `Estimated ${c.probability}% chance of a profit after trading costs (90% range ${c.low}–${c.high}%; a random entry: ${c.baseRate ?? "—"}%). ${c.level[0].toUpperCase()}${c.level.slice(1)} confidence, from ${c.basis.own} past signals on this one, ${c.basis.market} across the market and ${c.basis.live} live results.`;
+}
+
+/** The chance of profit as a bar; the tick marks what a random entry achieves. */
+function chanceMeter(c) {
+	if (!c) return '<span class="chance none"><small>no estimate</small></span>';
+	const cls = { high: "good", medium: "thin", low: "weak" }[c.level];
+	return `<span class="chance ${cls}" title="${esc(confidenceTitle(c))}">
+		<span class="chance-top"><b>${c.probability}%</b><small>${c.level} confidence</small></span>
+		<span class="chance-bar"><i style="width:${Math.min(100, c.probability)}%"></i>${c.baseRate == null ? "" : `<u style="left:${Math.min(100, c.baseRate)}%"></u>`}</span>
+	</span>`;
+}
+
+function evidenceTag(i) {
+	const t = i.call.track;
+	if (i.evidence === "backed")
+		return '<span class="ev good" title="The rule beats a random entry and this one has the record to show it">Beats chance</span>';
+	if (i.evidence === "thin")
+		return `<span class="ev thin" title="Too few past signals on this one to judge it">${t.trades ? `${t.trades} past signal${t.trades === 1 ? "" : "s"}` : "No past signals"}</span>`;
+	return '<span class="ev weak" title="The rule has no proven edge over a random entry, or this one has done no better">Not better than chance</span>';
+}
+
+function signalRow(i, side, cur, ruleNames) {
+	const rule = ruleNames.size > 1 && ruleNames.has(i.call.rule) ? ruleNames.get(i.call.rule) : "";
+	return `<li class="sig ev-${i.evidence}"><button type="button" class="sig-btn" data-open="${esc(i.exchange)}:${esc(i.symbol)}" title="${esc(i.call.reason)}">
+		<span class="sig-id">
+			<span class="sig-top"><b>${esc(i.symbol)}</b><span class="signal ${side} small">${esc(i.call.strength)}</span>${caution(i)}</span>
+			<span class="name">${esc(i.name)}</span>
+			<span class="sig-meta">${evidenceTag(i)}${rule ? `<span class="muted small">${esc(rule)}</span>` : ""}</span>
+		</span>
+		<span class="sig-px"><b>${cur}${fmtPrice(i.close)}</b>${chg(i.changePct)}</span>
+		${ladder(i, side, cur)}
+		${chanceMeter(i.confidence)}
+	</button></li>`;
+}
+
+function signalGroup(key, title, hint, rows, side, cur, ruleNames) {
+	if (!rows.length) return "";
+	const open = expandedGroups.has(key);
+	const shown = open ? rows : rows.slice(0, GROUP_LIMIT);
+	return `<section class="sig-group sig-${key}">
+		<header><h3>${title} <span class="count">${rows.length}</span></h3><p class="muted small">${hint}</p></header>
+		<ul class="sig-list">${shown.map((i) => signalRow(i, side, cur, ruleNames)).join("")}</ul>
+		${rows.length > GROUP_LIMIT && !open ? `<button type="button" class="link more" data-expand="${key}">Show ${rows.length - GROUP_LIMIT} more</button>` : ""}
+	</section>`;
+}
+
+function signalsSkeleton() {
+	return `<div class="sig-skel" aria-hidden="true">${'<div class="skeleton"></div>'.repeat(3)}</div>`;
+}
+
+function renderSignals(data) {
 	const side = state.signalSide;
-	const { ideas, rules, market, markets } = await api(`/api/signals?exchange=${state.exchange}&side=${side}&limit=50`);
-	const ruleNames = new Map((rules.all ?? []).map((r) => [r.id, r.name]));
+	const { ideas, rules, markets, market } = data;
 	const cur = currency();
-	// Evidence-backed ideas lead; the rest (too few past signals, or no better than chance) sit behind a toggle.
-	const backed = ideas.filter((i) => i.evidence === "backed");
-	const others = ideas.filter((i) => i.evidence !== "backed");
-	const shown = state.signalsAll ? [...backed, ...others] : backed;
-	const row = (i) => {
-		const p = i.call.plan;
-		const levels = p
-			? side === "BUY"
-				? `stop ${cur}${fmtPrice(p.stop)} · target ${cur}${fmtPrice(p.target)}`
-				: `wrong above ${cur}${fmtPrice(p.stop)} · down to ${cur}${fmtPrice(p.target)}`
-			: "";
-		return `<li><button type="button" data-open="${esc(i.exchange)}:${esc(i.symbol)}" title="${esc(i.call.reason)}">
-			<span class="sym"><span><b>${esc(i.symbol)}</b><span class="signal ${side} small">${i.call.strength}</span></span><span class="name">${esc(i.name)}</span></span>
-			<span class="lv"><span>${cur}${fmtPrice(i.close)} ${chg(i.changePct)}</span><span class="muted small">${ruleNames.size > 1 && ruleNames.has(i.call.rule) ? `${esc(ruleNames.get(i.call.rule))} · ` : ""}${levels}</span></span>
-			${caution(i)}${confidenceBadge(i.confidence)}
-		</button></li>`;
-	};
 	const word = side === "BUY" ? "buy" : "sell";
-	let html = shown
-		.slice(0, state.signalsAll ? 50 : 12)
-		.map(row)
-		.join("");
-	if (!html) {
-		html = !state.market?.count
-			? `<li>${emptyMarket()}</li>`
-			: ideas.length
-				? `<li class="empty">No fresh ${word} signal here has a track record that beats chance right now.</li>`
-				: `<li class="empty">No fresh ${word} signals in this market right now.</li>`;
+	const ruleNames = new Map((rules.all ?? []).map((r) => [r.id, r.name]));
+	const bySide = (s) => ideas.filter((i) => i.call.side === s);
+	const mine = bySide(side);
+	$("#count-buy").textContent = bySide("BUY").length || "";
+	$("#count-sell").textContent = bySide("SELL").length || "";
+
+	const records = (markets?.length ? markets : [market]).map((m) => recordRow(m[side])).filter(Boolean);
+	$("#signals-record").innerHTML = records.join("");
+
+	const backed = mine.filter((i) => i.evidence === "backed");
+	const others = mine.filter((i) => i.evidence !== "backed");
+	let html = "";
+	if (state.market && !state.market.count) html = emptyMarket();
+	else if (!mine.length) {
+		const other = bySide(side === "BUY" ? "SELL" : "BUY").length;
+		html = `<div class="sig-empty">
+			<b>No fresh ${word} signal in this market right now</b>
+			<p class="muted small">A signal appears when a stock's latest session triggers the rule. The list refreshes after every market sync.</p>
+			${other ? `<button type="button" class="btn" data-switch-side="${side === "BUY" ? "SELL" : "BUY"}">See the ${other} ${side === "BUY" ? "sell" : "buy"} signal${other === 1 ? "" : "s"}</button>` : ""}
+		</div>`;
+	} else {
+		if (!backed.length) {
+			html += `<p class="sig-flag">None of these ${word} signals has a track record that beats chance yet, so treat them as ideas to research, not recommendations.</p>`;
+		}
+		html += signalGroup(
+			"backed",
+			"Backed by evidence",
+			"The rule beats a random entry and this stock has the record to show it.",
+			backed,
+			side,
+			cur,
+			ruleNames,
+		);
+		html += signalGroup(
+			"others",
+			backed.length ? "Thin or unproven record" : "Ideas to research",
+			"Too few past signals, or no better than a random entry. Information, not an edge.",
+			others,
+			side,
+			cur,
+			ruleNames,
+		);
 	}
-	if (others.length) {
-		html += `<li><button type="button" class="link more" id="signals-more">${state.signalsAll ? "Hide" : "Show"} ${others.length} more ${word} signal${others.length === 1 ? "" : "s"} with a thin or poor track record</button></li>`;
-	}
-	box.innerHTML = html;
-	$("#signals-more")?.addEventListener("click", () => {
-		state.signalsAll = !state.signalsAll;
-		loadSignals().catch(toastError);
-	});
-	const note = ideas.length
-		? `Badge = estimated chance the signal ${side === "BUY" ? "makes money" : "is followed by a fall"} within ${rules.horizon} sessions after ~${rules.costPct}% trading costs, and how confident that estimate is. Based on past results, not a forecast. <a href="/track-record?market=${state.exchange.toLowerCase()}" target="_blank" rel="noopener">Live track record</a>.`
+	$("#signals").innerHTML = html;
+	$("#signals-note").innerHTML = mine.length
+		? `Bar = estimated chance the signal ${side === "BUY" ? "makes money" : "is followed by a fall"} within ${rules.horizon} sessions after ~${rules.costPct}% trading costs; the tick marks what a random entry achieves. Based on past results, not a forecast. <a href="/track-record?market=${state.exchange.toLowerCase()}" target="_blank" rel="noopener">Live track record</a>.`
 		: "";
-	const records = (markets?.length ? markets : [market]).map((m) => {
-		const line = marketRecord(m[side]);
-		return line && markets?.length > 1 ? `<b>${esc(m[side].rule.name)}</b>: ${line}` : line;
-	});
-	$("#signals-note").innerHTML = [...records, note].filter(Boolean).join("<br>");
+}
+
+async function fetchSignals(exchange) {
+	const data = await api(`/api/signals?exchange=${exchange}&limit=200`);
+	signalCache.set(exchange, { at: Date.now(), data });
+	return data;
+}
+
+async function loadSignals() {
+	const exchange = state.exchange;
+	const hit = signalCache.get(exchange);
+	if (hit) renderSignals(hit.data);
+	else $("#signals").innerHTML = signalsSkeleton();
+	if (hit && Date.now() - hit.at < SIGNAL_FRESH_MS) return;
+	const data = await fetchSignals(exchange);
+	if (state.exchange === exchange) renderSignals(data);
+}
+
+/** Warm the other markets' signals so switching to them is instant. */
+function prefetchSignals() {
+	for (const exchange of ["NGX", "US", "CRYPTO"]) {
+		if (exchange !== state.exchange && !signalCache.has(exchange)) fetchSignals(exchange).catch(() => undefined);
+	}
 }
 
 const EDGE_LABELS = {
@@ -876,10 +983,9 @@ function edgeLine(edge) {
 	return `<b class="${cls}">${label}.</b> ${esc(edge.note)}`;
 }
 
-/** One honest line on how these rules have done across the whole market vs a random entry. */
-function marketRecord(m) {
-	if (!m) return "";
-	if (!m.trades) return edgeLine(m.edge);
+/** How the rule did over the history held here, next to a random entry, in one honest sentence. */
+function historyLine(m) {
+	if (!m?.trades) return "";
 	const what = m.side === "BUY" ? "made money" : "were followed by a fall";
 	const random = `a random ${m.side === "BUY" ? "entry" : "exit"} (${m.baseRate}%)`;
 	const verdict = {
@@ -887,11 +993,26 @@ function marketRecord(m) {
 		worse: `<b class="down">worse than ${random}</b>, so treat these as ideas to research, not recommendations.`,
 		unclear: `<b class="down">not clearly better than ${random}</b>, so treat these as ideas to research, not recommendations.`,
 	}[m.verdict];
-	return `${edgeLine(m.edge)} Over the history held here, ${m.trades} past ${m.side} signals across ${m.symbols} ${isCrypto() ? "coins" : "stocks"} ${what} after costs ${m.winRate}% of the time (${m.grossWinRate}% before costs): ${verdict}`;
+	return `Over the history held here, ${m.trades} past ${m.side} signals across ${m.symbols} ${isCrypto() ? "coins" : "stocks"} ${what} after costs ${m.winRate}% of the time (${m.grossWinRate}% before costs): ${verdict}`;
+}
+
+/** One rule's standing: a verdict chip and the reason, with the app's own replay of it one click away. */
+function recordRow(m) {
+	if (!m) return "";
+	const [label, cls] = EDGE_LABELS[m.edge.status] ?? EDGE_LABELS.unproven;
+	const detail = historyLine(m);
+	return `<div class="record ${cls}">
+		<span class="verdict ${cls}">${label}</span>
+		<div class="record-body">
+			<b>${esc(m.rule.name)}</b>
+			<p class="small">${esc(m.edge.note)}</p>
+			${detail ? `<details class="record-more"><summary class="small">This rule on the history held here</summary><p class="small">${detail}</p></details>` : ""}
+		</div>
+	</div>`;
 }
 
 // ---------------------------------------------------------------------------
-// Dividends & filings (NGX)
+// Dividends (NGX notices, US ex-dividend dates), crypto staking, and NGX filings
 // ---------------------------------------------------------------------------
 
 /** A calendar date (YYYY-MM-DD…) as "27 Nov 2026", the same day in every time zone. */
@@ -906,57 +1027,140 @@ const fmtDay = (iso) =>
 		: "—";
 
 const DIVIDEND_STATUS = { open: "buy by", qualified: "qualified", paid: "paid", unknown: "dates TBA" };
+const US_DIVIDEND_STATUS = { open: "buy by", qualified: "went ex", paid: "paid", unknown: "dates TBA" };
+const dividendStatus = (d) => (d.exchange === "US" ? US_DIVIDEND_STATUS : DIVIDEND_STATUS)[d.status];
+/** "1 Dec" / "Dec 1": a date without its year, for chips. */
+const fmtShortDay = (iso) => fmtDay(iso).replace(/\s*,?\s*\d{4}$/, "");
 const dividendAmount = (d) => `${d.currency === "NGN" ? "₦" : "$"}${fmtPrice(d.amount)}`;
 
+const PAYOUT_COPY = {
+	NGX: {
+		title: "Dividend calendar",
+		intro:
+			"NGX payouts you can still qualify for first, then ones waiting to be paid. Read from companies' notices to NGX.",
+		foot: "Buy by = 2 trading days before the qualification date (T+2 settlement), public holidays not counted, so confirm with your broker. Yield = this payout ÷ the latest price.",
+		empty: "No upcoming dividends on record right now.",
+	},
+	US: {
+		title: "Dividend calendar",
+		intro:
+			"US dividends going ex soon, then ones waiting to be paid. From Nasdaq's dividend calendar, for the stocks tracked here.",
+		foot: "Own the stock before its ex-dividend date to receive the dividend. Buy by = the trading day before it (US settlement is T+1), market holidays not counted, so confirm with your broker. Yield = this payout ÷ the latest price; the annual figure assumes the company keeps paying at this rate.",
+		empty: "No upcoming dividends on record yet. The calendar fills in after the next market sync.",
+	},
+	CRYPTO: {
+		title: "Staking yields",
+		intro:
+			"Coins don't pay dividends. The nearest thing is staking: locking a coin to help run its network and earning more of it.",
+		foot: "Annual yield (APY) of the largest liquid-staking token on each network, from DefiLlama, paid in the coin itself, so it's not a gain in dollars if the price falls. Staking carries risks a dividend doesn't: smart-contract bugs, slashing and withdrawal delays. Not advice.",
+		empty: "Staking yields are unavailable right now.",
+	},
+};
+
+/** A calendar tile: "DEC / 3", or a label when there's no date. */
+function dateTile(iso, label, tone = "") {
+	if (!iso) return `<span class="date-tile ${tone}"><b>TBA</b><small>${esc(label)}</small></span>`;
+	const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+	const month = d.toLocaleDateString(undefined, { month: "short", timeZone: "UTC" });
+	return `<span class="date-tile ${tone}"><small>${esc(month)}</small><b>${d.getUTCDate()}</b></span>`;
+}
+
+function dividendRow(d) {
+	const us = d.exchange === "US";
+	const open = d.status === "open";
+	const tileDate = open ? d.buyBy : (d.exDate ?? d.qualificationDate);
+	const dates = us
+		? `ex-date ${fmtDay(d.exDate)} · paid ${d.paymentDate ? fmtDay(d.paymentDate) : "TBA"}`
+		: d.qualificationDate
+			? `qualify ${fmtDay(d.qualificationDate)} · paid ${d.paymentDate ? fmtDay(d.paymentDate) : "TBA"}`
+			: "dates not announced";
+	const yields = [
+		d.payoutYieldPct == null ? "" : `${d.payoutYieldPct}% of price`,
+		d.annualYieldPct == null ? "" : `${d.annualYieldPct}% a year`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	return `<li><button type="button" data-open="${esc(d.exchange)}:${esc(d.symbol)}" title="${esc(`${d.kind} dividend of ${dividendAmount(d)} per share`)}">
+		${dateTile(tileDate, open ? "buy by" : "date", open ? "open" : "")}
+		<span class="sym"><span><b>${esc(d.symbol)}</b> <span class="muted small">${esc(d.kind)}</span></span><span class="name">${esc(d.name)}</span></span>
+		<span class="lv"><span><b>${dividendAmount(d)}</b> <span class="muted small">${yields}</span></span><span class="muted small">${dates}</span></span>
+		<span class="rate ${open ? "good" : "none"}">${open ? `buy by ${fmtShortDay(d.buyBy)}` : dividendStatus(d)}</span>
+	</button></li>`;
+}
+
+function stakingRow(y) {
+	return `<li><button type="button" data-open="CRYPTO:${esc(y.symbol)}" title="${esc(`${y.token} on ${y.network}, by ${y.protocol}`)}">
+		<span class="date-tile coin"><b>${esc(y.symbol)}</b></span>
+		<span class="sym"><span><b>${esc(y.symbol)}</b> <span class="muted small">staking</span></span><span class="name">${esc(y.token)} via ${esc(y.protocol)} · ${esc(y.network)}</span></span>
+		<span class="lv"><span><b>${y.apy}%</b> <span class="muted small">a year</span></span><span class="muted small">${y.tvlUsd ? `$${fmtCompact(y.tvlUsd)} staked in ${esc(y.token)}` : ""}</span></span>
+		<span class="rate ${y.apy >= 3 ? "good" : "none"}">${y.apy}% APY</span>
+	</button></li>`;
+}
+
+const PAYOUT_LIMIT = 10;
+let payoutsExpanded = false;
+
 async function loadDividends() {
-	const card = $("#dividends-card");
-	card.hidden = state.exchange !== "NGX";
-	if (card.hidden) return;
-	const { events } = await api("/api/dividends?exchange=NGX");
-	// Still possible to qualify first (soonest deadline first), then announced or awaiting payment.
-	const order = { open: 0, unknown: 1, qualified: 2, paid: 3 };
-	const list = events.filter((e) => e.status !== "paid").sort((a, b) => order[a.status] - order[b.status]);
-	$("#dividends-count").textContent = list.length ? `${list.length} upcoming` : "";
-	$("#dividends").innerHTML = list.length
-		? list
-				.slice(0, 12)
-				.map(
-					(
-						d,
-					) => `<li><button type="button" data-open="NGX:${esc(d.symbol)}" title="${esc(`${d.kind} dividend of ${dividendAmount(d)} per share`)}">
-				<span class="sym"><span><b>${esc(d.symbol)}</b> <span class="muted small">${esc(d.kind)}</span></span><span class="name">${esc(d.name)}</span></span>
-				<span class="lv"><span>${dividendAmount(d)}${d.payoutYieldPct == null ? "" : ` <span class="muted small">${d.payoutYieldPct}%</span>`}</span><span class="muted small">${d.qualificationDate ? `qualify ${fmtDay(d.qualificationDate)} · paid ${d.paymentDate ? fmtDay(d.paymentDate) : "TBA"}` : "dates not announced"}</span></span>
-				<span class="rate ${d.status === "open" ? "good" : "none"}">${d.status === "open" ? `buy by ${fmtDay(d.buyBy)}` : DIVIDEND_STATUS[d.status]}</span>
-			</button></li>`,
-				)
-				.join("")
-		: '<li class="empty">No upcoming dividends on record right now.</li>';
+	const exchange = state.exchange;
+	const copy = PAYOUT_COPY[exchange];
+	$("#dividends-card").hidden = false;
+	$("#dividends-title").textContent = copy.title;
+	$("#dividends-intro").textContent = copy.intro;
+	$("#dividends-foot").textContent = copy.foot;
+	let rows;
+	if (exchange === "CRYPTO") {
+		const { yields } = await api("/api/staking");
+		rows = yields.map(stakingRow);
+		$("#dividends-count").textContent = yields.length ? `${yields.length} networks` : "";
+	} else {
+		const { events } = await api(`/api/dividends?exchange=${exchange}`);
+		// Still possible to qualify first (soonest deadline first), then announced or awaiting payment.
+		const order = { open: 0, unknown: 1, qualified: 2, paid: 3 };
+		const list = events.filter((e) => e.status !== "paid").sort((a, b) => order[a.status] - order[b.status]);
+		rows = list.map(dividendRow);
+		$("#dividends-count").textContent = list.length ? `${list.length} upcoming` : "";
+	}
+	if (state.exchange !== exchange) return;
+	const shown = payoutsExpanded ? rows : rows.slice(0, PAYOUT_LIMIT);
+	$("#dividends").innerHTML = rows.length
+		? shown.join("") +
+			(rows.length > PAYOUT_LIMIT && !payoutsExpanded
+				? `<li><button type="button" class="link more" data-expand-payouts>Show ${rows.length - PAYOUT_LIMIT} more</button></li>`
+				: "")
+		: `<li class="empty">${copy.empty}</li>`;
 }
 
 async function loadSecurityExtras(s) {
-	if (s.exchange !== "NGX") return;
+	if (s.exchange !== "NGX" && s.exchange !== "US") return;
+	const ngx = s.exchange === "NGX";
 	const [div, filings] = await Promise.allSettled([
-		api(`/api/securities/NGX/${encodeURIComponent(s.symbol)}/dividends`),
-		api(`/api/securities/NGX/${encodeURIComponent(s.symbol)}/filings?limit=10`),
+		api(`/api/securities/${s.exchange}/${encodeURIComponent(s.symbol)}/dividends`),
+		ngx ? api(`/api/securities/NGX/${encodeURIComponent(s.symbol)}/filings?limit=10`) : Promise.resolve([]),
 	]);
+	const cur = ngx ? "₦" : "$";
 	const dBox = $("#d-dividends");
 	if (dBox && div.status === "fulfilled") {
 		const d = div.value;
+		const nextLine = d.next
+			? d.next.status === "open"
+				? `buy by ${fmtDay(d.next.buyBy)}`
+				: dividendStatus(d.next)
+			: "none announced";
 		dBox.innerHTML = d.history.length
 			? `<div class="trade-plan">
-					<div><span>Past 12 months</span><b>${d.trailingCount ? `₦${fmtPrice(d.trailingAmount)}` : "—"}</b><small>${d.trailingCount} payout${d.trailingCount === 1 ? "" : "s"}</small></div>
+					<div><span>Past 12 months</span><b>${d.trailingCount ? `${cur}${fmtPrice(d.trailingAmount)}` : "—"}</b><small>${d.trailingCount} payout${d.trailingCount === 1 ? "" : "s"}</small></div>
 					<div><span>Trailing yield</span><b>${d.trailingYieldPct == null ? "—" : `${d.trailingYieldPct}%`}</b><small>at the latest price</small></div>
-					<div><span>Next</span><b>${d.next ? dividendAmount(d.next) : "—"}</b><small>${d.next ? (d.next.status === "open" ? `buy by ${fmtDay(d.next.buyBy)}` : DIVIDEND_STATUS[d.next.status]) : "none announced"}</small></div>
-					<div><span>Paid</span><b>${d.next?.paymentDate ? fmtDay(d.next.paymentDate) : "—"}</b><small>${d.next?.qualificationDate ? `qualify ${fmtDay(d.next.qualificationDate)}` : ""}</small></div>
+					<div><span>Next</span><b>${d.next ? dividendAmount(d.next) : "—"}</b><small>${nextLine}</small></div>
+					<div><span>${ngx ? "Paid" : "Ex-date"}</span><b>${ngx ? (d.next?.paymentDate ? fmtDay(d.next.paymentDate) : "—") : d.next?.exDate ? fmtDay(d.next.exDate) : "—"}</b><small>${ngx ? (d.next?.qualificationDate ? `qualify ${fmtDay(d.next.qualificationDate)}` : "") : d.next?.paymentDate ? `paid ${fmtDay(d.next.paymentDate)}` : ""}</small></div>
 				</div>
 				<ul class="div-history">${d.history
 					.slice(0, 6)
 					.map(
 						(e) =>
-							`<li><span>${e.qualificationDate ? fmtDay(e.qualificationDate) : fmtDay(e.announcedAt.slice(0, 10))}</span><span>${esc(e.kind)}</span><b>${dividendAmount(e)}</b>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener" class="muted small">notice</a>` : ""}</li>`,
+							`<li><span>${e.exDate ? fmtDay(e.exDate) : e.qualificationDate ? fmtDay(e.qualificationDate) : fmtDay(e.announcedAt.slice(0, 10))}</span><span>${esc(e.kind)}</span><b>${dividendAmount(e)}</b>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener" class="muted small">notice</a>` : ""}</li>`,
 					)
 					.join("")}</ul>`
-			: '<p class="muted small">No dividends on record in the past year of NGX notices.</p>';
+			: `<p class="muted small">${ngx ? "No dividends on record in the past year of NGX notices." : "No dividends on record for this stock in the past two years."}</p>`;
 	}
 	const fBox = $("#d-filings");
 	if (fBox && filings.status === "fulfilled") {
@@ -1243,18 +1447,37 @@ function loadCommunityCard() {
 	return loadTrending($("#trending"), state.exchange);
 }
 
+/** Every panel loads independently and at once; a slow or failing one never holds up the rest. */
 async function refreshAll() {
-	const results = await Promise.allSettled([loadMarket(), loadWatchlist(), loadAlerts(), loadPortfolio()]);
-	await Promise.allSettled([
+	const loaders = [
+		loadMarket(),
+		loadWatchlist(),
+		loadAlerts(),
+		loadPortfolio(),
 		loadScreen(),
 		loadSignals(),
 		loadDividends(),
 		loadHindsightScan(),
 		loadNewsCard(state),
 		loadCommunityCard(),
-	]);
+	];
+	const results = await Promise.allSettled(loaders);
 	const failed = results.find((r) => r.status === "rejected");
 	if (failed && failed.reason.status !== 401) toastError(failed.reason);
+}
+
+const PAGE_TITLES = { NGX: "Nigerian Exchange", US: "US markets", CRYPTO: "Crypto" };
+
+/** Blank the panels that belong to one market, so the previous market's rows never sit under the new heading. */
+function resetPanels() {
+	const rows = (n) => `<div class="skeleton-rows" aria-hidden="true">${'<div class="skeleton"></div>'.repeat(n)}</div>`;
+	$("#movers").className = "movers";
+	$("#movers").innerHTML = `<li style="grid-column:1/-1">${rows(3)}</li>`;
+	$("#signals-record").innerHTML = "";
+	$("#signals").innerHTML = signalsSkeleton();
+	$("#dividends").innerHTML = `<li>${rows(3)}</li>`;
+	$("#news").innerHTML = rows(4);
+	$("#session").textContent = "";
 }
 
 function renderStatus() {
@@ -1284,6 +1507,11 @@ function setExchange(exchange) {
 	store.set("nvest.exchange", exchange);
 	selectTab("[data-exchange]", (b) => b.dataset.exchange === exchange);
 	$('#screen-form [name="sector"]').value = "";
+	payoutsExpanded = false;
+	expandedGroups.clear();
+	state.market = null;
+	$("#page-title").textContent = PAGE_TITLES[exchange] ?? exchange;
+	resetPanels();
 	renderSuggestions();
 	refreshAll();
 }
@@ -1294,6 +1522,7 @@ async function syncNow(btn) {
 	$("span", btn).textContent = "Syncing…";
 	try {
 		const r = await api("/api/admin/sync", { method: "POST", body: { exchange: "all" } });
+		signalCache.clear();
 		const summary = r.results.map((x) => `${x.exchange} ${x.bars}`).join(" · ");
 		toast(`Synced ${summary}${r.triggered ? ` · ${r.triggered} alert(s) fired` : ""}`);
 		for (const err of r.errors) toast(`${err.exchange}: ${err.error}`, "error");
@@ -1441,13 +1670,27 @@ function wireEvents() {
 
 	$("#sync").addEventListener("click", (e) => syncNow(e.currentTarget));
 
-	for (const b of $$("[data-side]")) {
-		b.addEventListener("click", () => {
-			state.signalSide = b.dataset.side;
-			selectTab("[data-side]", (x) => x === b);
-			loadSignals().catch(toastError);
-		});
-	}
+	const setSide = (side) => {
+		state.signalSide = side;
+		selectTab("[data-side]", (x) => x.dataset.side === side);
+		const hit = signalCache.get(state.exchange);
+		if (hit) renderSignals(hit.data);
+		else loadSignals().catch(toastError);
+	};
+	for (const b of $$("[data-side]")) b.addEventListener("click", () => setSide(b.dataset.side));
+	$("#signals").addEventListener("click", (e) => {
+		const group = e.target.closest("[data-expand]")?.dataset.expand;
+		const side = e.target.closest("[data-switch-side]")?.dataset.switchSide;
+		if (group) {
+			expandedGroups.add(group);
+			renderSignals(signalCache.get(state.exchange).data);
+		} else if (side) setSide(side);
+	});
+	$("#dividends").addEventListener("click", (e) => {
+		if (!e.target.closest("[data-expand-payouts]")) return;
+		payoutsExpanded = true;
+		loadDividends().catch(toastError);
+	});
 
 	for (const el of $("#scan-form").elements) el.addEventListener("change", () => loadHindsightScan());
 
@@ -1489,7 +1732,10 @@ async function init() {
 	renderAskQuota();
 	renderSuggestions();
 	selectTab("[data-exchange]", (b) => b.dataset.exchange === state.exchange);
+	$("#page-title").textContent = PAGE_TITLES[state.exchange] ?? state.exchange;
 	await refreshAll();
+	// Quietly warm the other markets' signals so switching to them is instant.
+	setTimeout(prefetchSignals, 500);
 
 	if (new URLSearchParams(location.search).get("welcome") === "1") {
 		toast(`Welcome, ${state.account.user.name.split(" ")[0]}! Open any stock to see its full report.`);

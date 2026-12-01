@@ -1,5 +1,5 @@
-import type { Exchange } from "../../markets/types.js";
 import type { ListedDividend } from "../../markets/payouts.js";
+import type { Exchange } from "../../markets/types.js";
 import type { Database, Param, Row } from "../database.js";
 import { slices, valuesList } from "../driver.js";
 import { str } from "../rows.js";

@@ -3,7 +3,7 @@ import { after, describe, it } from "node:test";
 import { dividendCalendar, dividendSummary } from "../src/analysis/dividends.js";
 import { type ListedDividend, usDate } from "../src/markets/payouts.js";
 import { PayoutService, type PayoutSources } from "../src/services/payoutService.js";
-import { dropTestDatabases, memoryDb, seed, security } from "./helpers.js";
+import { dropTestDatabases, memoryDb, security, seed } from "./helpers.js";
 
 after(dropTestDatabases);
 
@@ -96,7 +96,11 @@ describe("US dividends", () => {
 			staking: async () => [],
 			history: async (symbol) => {
 				calls++;
-				return [div(symbol, "2026-03-14", { amount: 0.5 }), div(symbol, "2026-06-13", { amount: 0.5 }), div(symbol, "2024-06-13")];
+				return [
+					div(symbol, "2026-03-14", { amount: 0.5 }),
+					div(symbol, "2026-06-13", { amount: 0.5 }),
+					div(symbol, "2024-06-13"),
+				];
 			},
 		});
 		await service.ensureHistory("KO");
