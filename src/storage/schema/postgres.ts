@@ -294,4 +294,36 @@ export const POSTGRES_MIGRATIONS: string[] = [
 	);
 	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
 	`,
+
+	// 6 — v3.7: market news (SQLite migration 8)
+	`
+	CREATE TABLE news_items (
+		id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		url_hash     TEXT NOT NULL UNIQUE,
+		url          TEXT NOT NULL,
+		title        TEXT NOT NULL,
+		source       TEXT NOT NULL,
+		market       TEXT NOT NULL,
+		snippet      TEXT,
+		published_at TEXT NOT NULL,
+		fetched_at   TEXT NOT NULL DEFAULT (${NOW}),
+		sentiment    DOUBLE PRECISION NOT NULL
+	);
+	CREATE INDEX idx_news_published ON news_items (published_at);
+	CREATE INDEX idx_news_market ON news_items (market, published_at);
+
+	CREATE TABLE news_links (
+		news_id      INTEGER NOT NULL REFERENCES news_items (id) ON DELETE CASCADE,
+		exchange     TEXT NOT NULL,
+		symbol       TEXT NOT NULL,
+		published_at TEXT NOT NULL,
+		PRIMARY KEY (news_id, exchange, symbol)
+	);
+	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
+	`,
+
+	// 7 — v3.7: context factors stored with each logged signal (SQLite migration 9)
+	`
+	ALTER TABLE signal_log ADD COLUMN factors TEXT;
+	`,
 ];

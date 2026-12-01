@@ -28,6 +28,7 @@ export const systemCommands: Record<string, Command> = {
 				scheduler.startSync(every, [...EXCHANGES]);
 				if (app.config.liveSyncMinutes < every) scheduler.startLiveSync(app.config.liveSyncMinutes);
 				scheduler.startDisclosures();
+				if (app.config.news) scheduler.startNews();
 			}
 			if (app.config.digests) scheduler.startDigests();
 			await scheduler.startTelegram();

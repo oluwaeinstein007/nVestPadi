@@ -22,6 +22,7 @@ import { KnowledgeBase } from "./services/knowledgeBase.js";
 import { LiveService } from "./services/liveService.js";
 import { type Mailer, createMailer } from "./services/mailer.js";
 import { MarketService, type SyncResult } from "./services/marketService.js";
+import { NewsService } from "./services/newsService.js";
 import { Notifier } from "./services/notifier.js";
 import { PortfolioService } from "./services/portfolioService.js";
 import { type LedgerUpdate, SignalLedger } from "./services/signalLedger.js";
@@ -56,6 +57,8 @@ export interface App {
 	disclosures: DisclosureService;
 	/** Per-stock discussion: posts, comments, likes. */
 	community: CommunityService;
+	/** Market news from publisher feeds, with a rough tone per story. */
+	news: NewsService;
 	bots: BotService;
 	/** Server-wide Telegram bot, when TELEGRAM_BOT_TOKEN is set. */
 	telegram: TelegramClient | null;
@@ -112,6 +115,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const sizing = new SizingService(db, market);
 	const disclosures = new DisclosureService(db, ai, (user) => accounts.meterAiQuestion(user));
 	const community = new CommunityService(db, config.mode);
+	const news = new NewsService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);
 
@@ -137,6 +141,7 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 		sizing,
 		disclosures,
 		community,
+		news,
 		telegram,
 		// Assigned below: the bot needs the finished app.
 		bots: undefined as unknown as BotService,
@@ -266,6 +271,13 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 						.filter(Boolean)
 						.join(" · ") ||
 					"Set DISCORD_WEBHOOK_URL for digests, DISCORD_APPLICATION_ID + DISCORD_PUBLIC_KEY for slash commands",
+			});
+			checks.push({
+				name: "News",
+				status: config.news ? "ok" : "off",
+				detail: config.news
+					? "Publisher RSS feeds (Nairametrics, BusinessDay, Punch, Premium Times, Cointelegraph, CoinDesk) plus Yahoo Finance per ticker, while `serve` runs"
+					: "NEWS=false",
 			});
 			checks.push({
 				name: "Digests",

@@ -77,6 +77,8 @@ export interface Config {
 	};
 	/** Send daily market digests to broadcast channels and personal digests to users. */
 	digests: boolean;
+	/** Collect market news from publisher feeds while `serve` runs. */
+	news: boolean;
 	/** While a market is open, re-sync it this often (minutes); 0 = only the regular sync. */
 	liveSyncMinutes: number;
 	coingeckoApiKey: string | null;
@@ -188,6 +190,7 @@ const EnvSchema = z
 			.optional(),
 		DISCORD_BOT_TOKEN: z.string().optional(),
 		DAILY_DIGEST: bool.default("true"),
+		NEWS: bool.default("true"),
 		LIVE_SYNC_MINUTES: z.coerce.number().int().min(0).max(240).default(5),
 		COINGECKO_API_KEY: z.string().optional(),
 		/** Buy/sell trading costs in %, e.g. "NGX=1.48/1.8,US=0.25/0.25" (see analysis/costs.ts). */
@@ -356,6 +359,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): Config {
 					: null,
 		},
 		digests: env.DAILY_DIGEST,
+		news: env.NEWS,
 		liveSyncMinutes: env.LIVE_SYNC_MINUTES,
 		coingeckoApiKey: env.COINGECKO_API_KEY ?? null,
 		costs: parseCosts(env.TRADING_COSTS),

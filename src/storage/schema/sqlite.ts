@@ -300,4 +300,38 @@ export const SQLITE_MIGRATIONS: string[] = [
 	);
 	CREATE INDEX idx_reports_open ON reports (resolved_at, kind, target_id);
 	`,
+
+	// 8 — v3.7: market news (headline, short snippet and link only) and the stocks each story is about
+	`
+	CREATE TABLE news_items (
+		id           INTEGER PRIMARY KEY AUTOINCREMENT,
+		url_hash     TEXT NOT NULL UNIQUE,
+		url          TEXT NOT NULL,
+		title        TEXT NOT NULL,
+		source       TEXT NOT NULL,
+		market       TEXT NOT NULL,
+		snippet      TEXT,
+		published_at TEXT NOT NULL,
+		fetched_at   TEXT NOT NULL DEFAULT (datetime('now')),
+		sentiment    REAL NOT NULL
+	);
+	CREATE INDEX idx_news_published ON news_items (published_at);
+	CREATE INDEX idx_news_market ON news_items (market, published_at);
+
+	-- published_at is repeated here so a stock's recent stories come from one index.
+	CREATE TABLE news_links (
+		news_id      INTEGER NOT NULL REFERENCES news_items (id) ON DELETE CASCADE,
+		exchange     TEXT NOT NULL,
+		symbol       TEXT NOT NULL,
+		published_at TEXT NOT NULL,
+		PRIMARY KEY (news_id, exchange, symbol)
+	);
+	CREATE INDEX idx_news_links_symbol ON news_links (exchange, symbol, published_at);
+	`,
+
+	// 9 — v3.7: context factors (news tone, volume, market trend…) stored with each logged signal, as they were when
+	// it was shown, so their effect on outcomes can be measured later without hindsight
+	`
+	ALTER TABLE signal_log ADD COLUMN factors TEXT;
+	`,
 ];
