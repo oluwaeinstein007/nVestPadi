@@ -6,7 +6,7 @@
 
 **The AI research desk for Nigerian (NGX) stocks, US stocks and crypto.**
 
-Daily market data · plain-English technical reports · portfolio tracker · screener · alerts & daily digests on email, Telegram and Discord · AI answers that cite their sources
+Daily market data · plain-English technical reports · buy/sell signals with a public track record · hindsight analytics · portfolio tracker · screener · dividends & filings · alerts & daily digests on email, Telegram and Discord · AI answers that cite their sources
 
 [![CI](https://github.com/oluwaeinstein007/nVestPadi/actions/workflows/ci.yml/badge.svg)](https://github.com/oluwaeinstein007/nVestPadi/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b.svg)](LICENSE)
@@ -31,7 +31,7 @@ Daily market data · plain-English technical reports · portfolio tracker · scr
 Researching Nigerian stocks usually means juggling the NGX website, broker PDFs, spreadsheets and WhatsApp groups. nVestPadi puts it in one place:
 
 - **Market data built in.** The full NGX daily board (about 150 equities, with up to 2 years of history), NYSE and Nasdaq stocks labelled by exchange and sector, and the top 100 coins. No data subscription needed.
-- **Analysis you can read.** Every stock gets a technical report in plain English, not just a chart.
+- **Analysis you can read.** Every stock gets a technical report in plain English, not just a chart. Signals come with success rates measured after costs, and a public track record shows how they actually played out.
 - **Alerts where you already are.** Email, Telegram or Discord when a price, RSI or volume condition hits, plus a daily wrap-up of your own watchlist and portfolio.
 - **AI that shows its work.** Answers cite the market data and documents they used, and the model is told never to invent figures.
 - **Hosted or yours.** Sign up for the hosted app, or run the same code on your own server with every feature unlocked.
@@ -104,8 +104,8 @@ There are two kinds of chat delivery, and they never mix:
 
 | | Server channels (set in `.env`) | Personal (set by each user in Settings) |
 |---|---|---|
-| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
-| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
+| Telegram | `TELEGRAM_BOT_TOKEN` runs the bot. `TELEGRAM_CHAT_ID` is a channel or group that gets the **daily market digest**, and anyone there can use `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` (rate-limited) | **Connect Telegram** opens a one-time `t.me` link. That private chat then gets the user's **alerts** and **personal digest**, and answers `/watchlist`, `/portfolio`, `/alerts`, `/digest on\|off` and `/ask` (counted against their plan) |
+| Discord | `DISCORD_WEBHOOK_URL` gets the daily market digest. With an app (`DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`), `/market`, `/quote`, `/analyze`, `/signals`, `/dividends`, `/hindsight`, `/size`, `/record` and `/ask` work as slash commands in any server that adds it | A Pro user's own channel webhook gets their alerts and personal digest |
 
 - **Personal digests** contain only that user's watchlist moves, portfolio value and P&L, and alert status. They're sent after the user's default market closes and skipped when there's nothing personal to report.
 - **Schedule (UTC):** NGX 15:00 (after the 14:30 WAT close), US 21:30, crypto 07:00. Stock markets skip weekends and days without a new session. Each digest is claimed in the database before sending, so restarts never double-send. Runs inside `nvest serve`; turn off with `DAILY_DIGEST=false`.
