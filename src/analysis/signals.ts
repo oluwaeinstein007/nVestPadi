@@ -19,14 +19,9 @@
  *   a profit after costs, and the random baseline is held to the same bar
  * A SELL is scored the same way, mirrored: it succeeds when the price falls by more than the costs.
  *
- * Which signal rules: `breakoutStrategy` (a new 50-session closing high above
- * the 200-day average). It was chosen by replaying four rule sets on ~10 years
- * of NGX, US and crypto history, picking on data before Nov 2023 and checking
- * on the three years after. Only NGX breakout BUYs beat a random entry in both
- * periods (~58–61% vs ~47–49% reaching a profit). The older indicator vote
- * (`compositeStrategy`) did no better than chance anywhere; US, crypto and
- * SELL signals showed no reliable edge with any rule set. That's why every
- * call carries its own measured record and the random baseline next to it.
+ * Which rules: each market's rule, its exits and the evidence behind it live in `rules.ts`; `edge.ts` keeps
+ * checking whether it still beats a random entry. This module replays whatever rule it's given. The random baseline
+ * is a trade opened at every session (one at a time) and closed by the same stop, target and time limit.
  */
 import { round } from "../lib/util.js";
 import type { PriceBar } from "../markets/types.js";

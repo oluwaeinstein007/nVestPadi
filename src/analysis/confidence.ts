@@ -7,8 +7,9 @@
  *
  * The market starting point learns from live results: every signal the app logs and later scores (see
  * `services/signalLedger.ts`) feeds back in, and the more live outcomes there are, the more they outweigh the
- * backtest. Nothing else adapts automatically: the signal rules themselves only change after a fresh out-of-sample
- * test, because re-tuning rules on a few dozen live trades would just fit noise.
+ * backtest. Separately, the edge check (`edge.ts`) downgrades a rule whose recent or live results turn clearly worse
+ * than chance. The rules themselves only change after a fresh out-of-sample test, because re-tuning them on a few
+ * dozen live trades would just fit noise.
  */
 import { round } from "../lib/util.js";
 

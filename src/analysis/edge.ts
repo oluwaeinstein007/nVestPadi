@@ -148,7 +148,7 @@ export function checkEdge(
 		return {
 			...base,
 			status: "promising",
-			note: `Beat ${random} over ${r.sample} (${record(r)}), but not clearly over the full ${evidence.sample} record, so it isn't proven yet.`,
+			note: `Beat ${random} over ${r.sample} (${record(r)}), but not clearly over the full record (${evidence.sample}), so it isn't proven yet.`,
 		};
 	}
 	if (recent && recent.excessPct < 0 && (recent.t ?? 0) <= FADE_T) {
