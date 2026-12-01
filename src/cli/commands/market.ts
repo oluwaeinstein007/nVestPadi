@@ -12,7 +12,7 @@ import {
 	vsIdeal,
 	windowCovered,
 } from "../../analysis/hindsight.js";
-import { signalIdeas, signalSummary } from "../../analysis/ideas.js";
+import { factorReport, signalIdeas, signalSummary } from "../../analysis/ideas.js";
 import { SCREEN_SORTS, type ScreenSort, marketOverview, screen } from "../../analysis/market.js";
 import { TONE_THRESHOLD } from "../../analysis/sentiment.js";
 import { parseExchange } from "../../markets/types.js";
@@ -440,6 +440,43 @@ export const marketCommands: Record<string, Command> = {
 			if (!items.length)
 				out(c.dim("  None yet. Run `nvest news --sync` (or start `nvest serve`) to collect headlines."));
 			else out(c.dim("\n  ▲/▼ is a rough reading of each headline's wording, not advice."));
+		},
+	},
+	factors: {
+		usage: "factors [--exchange NGX|US|CRYPTO]",
+		summary: "Do news and market context improve the odds? Live results and a price replay, per feature",
+		options: exchangeFlag,
+		async run(app, _args, flags, json) {
+			const exchange = parseExchange(str(flags.exchange)) ?? "NGX";
+			const r = await factorReport(app.db, exchange);
+			if (json) return r;
+			const rate = (g: { trades: number; winRate: number | null }) => (g.trades ? `${g.winRate}% of ${g.trades}` : "—");
+			for (const [title, part] of [
+				["Live results", r.live],
+				["Replay on stored prices (hindsight; never changes a number)", r.replay],
+			] as const) {
+				out(heading(`${exchange} · ${title}`, `${part.trades} finished signals`));
+				out(
+					table(
+						part.factors.map((e) => ({ ...e })),
+						[
+							{ header: "Feature", value: (e) => e.label },
+							{ header: "With", value: (e) => rate(e.withFactor) },
+							{ header: "Without", value: (e) => rate(e.without) },
+							{
+								header: "Gap",
+								value: (e) => (e.liftPts === null ? "—" : `${e.liftPts > 0 ? "+" : ""}${e.liftPts} pts`),
+							},
+							{ header: "Verdict", value: (e) => e.status },
+						],
+					),
+				);
+			}
+			out(
+				c.dim(
+					`\n  A feature "helps" or "hurts" with ${r.minPerGroup}+ finished signals each side and |z| ≥ ${r.zBar}; only live results can adjust a displayed chance.`,
+				),
+			);
 		},
 	},
 	record: {

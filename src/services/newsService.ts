@@ -71,6 +71,8 @@ export class NewsService {
 	constructor(
 		private readonly db: Database,
 		private readonly fetch: NewsFetchers = NETWORK,
+		/** Which feeds to read; an operator can drop any publisher with `NEWS_SOURCES`. */
+		private readonly feeds: NewsFeed[] = NEWS_FEEDS,
 	) {}
 
 	async sync(now = new Date()): Promise<NewsSyncResult> {
@@ -109,7 +111,7 @@ export class NewsService {
 			}
 		};
 
-		await mapLimit(NEWS_FEEDS, 3, async (feed) => {
+		await mapLimit(this.feeds, 3, async (feed) => {
 			try {
 				await store(await this.fetch.feed(feed), feed.name, feed.market, feed.broad);
 				result.feeds.ok++;

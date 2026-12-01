@@ -208,6 +208,7 @@ To run the tests against a real Postgres: `TEST_DATABASE_URL=postgres://postgres
 | `market` | Breadth, movers, sectors. `--exchange NGX\|US\|CRYPTO` `--top N` |
 | `signals` | Fresh buy/sell signals with stop, target, chance of profit and past record; evidence-backed first. `--exchange` `--side BUY\|SELL` `--all` |
 | `dividends` | NGX dividend calendar, or one stock's payouts and trailing yield. `--sync` fetches new NGX filings first |
+| `factors` | Do news and market context improve the odds? Live results and a price replay, per feature. `--exchange` |
 | `news [SYMBOL]` | Latest headlines with a tone arrow, for a stock or a market. `--exchange` `--limit 15` `--sync` collects new ones first |
 | `filings` | A company's latest NGX filings with PDF links and any AI summaries. `--limit 15` |
 | `size` | Units to buy so a stop-out loses `--risk` % (default 1) of `--capital`, after fees; `--stop`/`--entry`/`--target` override the signal's levels, `--max-position` caps one position (default 25%) |
@@ -244,6 +245,7 @@ Every variable is optional, and [`.env.example`](.env.example) documents each on
 | `DISCORD_APPLICATION_ID` + `DISCORD_PUBLIC_KEY` (+ `DISCORD_BOT_TOKEN`) | — | Slash commands via the interactions endpoint |
 | `DAILY_DIGEST` | `true` | Market and personal digests while `serve` runs |
 | `NEWS` | `true` | Collect market news every 20 minutes while `serve --sync-every` runs |
+| `NEWS_SOURCES` | all | Comma-separated feed ids to read (`nairametrics`, `businessday`, `punch-business`, `premiumtimes-business`, `cointelegraph`, `coindesk`); drop any publisher whose terms you can't accept |
 | `LIVE_SYNC_MINUTES` | `5` | While a market is open, re-sync it this often (needs `serve --sync-every`); `0` turns it off |
 | `COINGECKO_API_KEY` | — | Optional free demo key for higher crypto rate limits |
 | `TRADING_COSTS` | `NGX=1.48/1.8,US=0.25/0.25,CRYPTO=0.5/0.5` | Buy/sell costs in % that success rates are measured after. NGX default = 1% brokerage + SEC/NGX/CSCS fees, VAT and stamp duty; set your broker's rate |
@@ -381,7 +383,8 @@ Each market has its own rule ([`src/analysis/rules.ts`](src/analysis/rules.ts)),
 - **Evidence** splits finished signals by each reading: success rate with vs without, and a two-proportion z-test. "Helps" or "hurts" needs 30+ finished signals on each side and |z| ≥ 2.6 (about a 1% chance of luck, stricter than 5% because several are tested). Otherwise it reads "no clear effect" or "collecting evidence".
 - **Two sources, kept apart.** Replay (the same rules over stored prices, price factors only) is hindsight and never changes a number. Live results (immutable, news included) are the only evidence that does: a proven factor moves a signal's displayed chance by half the measured gap, at most 6 points per factor and 10 in total, and the card says so.
 - **Tone** ([`src/analysis/sentiment.ts`](src/analysis/sentiment.ts)) is a hand-written finance word list with phrases ("dividend cut") and negation, offline and deterministic. It reads wording, not facts.
-- **News sources** are publishers' own RSS feeds and Yahoo Finance's per-ticker feed. Google News RSS is deliberately not used (its terms allow personal feed readers only). A commercial deployment should check each publisher's terms.
+- **News sources** are publishers' own RSS feeds and Yahoo Finance's per-ticker feed. Google News RSS is deliberately not used (its terms allow personal feed readers only). Every feed's `robots.txt` permits reading it, but that isn't a licence: a commercial deployment should check each publisher's terms and can switch any off with `NEWS_SOURCES`. Stories link to the publisher and only a headline and 300-character snippet are kept.
+- **Running the replay yourself.** `nvest factors --exchange NGX` prints both tables. The NGX replay needs about two years of NGX history, which the afx source supplies (`nvest sync ngx --backfill`); where that host is unreachable the table stays at "collecting evidence".
 
 ### Live track record
 

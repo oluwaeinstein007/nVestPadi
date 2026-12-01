@@ -8,6 +8,7 @@ import { type Config, describeDatabase } from "./config.js";
 import { TelegramClient } from "./integrations/telegram.js";
 import { errorMessage, logger } from "./lib/logger.js";
 import { CoinGecko } from "./markets/coingecko.js";
+import { NEWS_FEEDS } from "./markets/news.js";
 import type { Exchange } from "./markets/types.js";
 import { AccountService } from "./services/accountService.js";
 import { AlertService, type TriggeredAlert } from "./services/alertService.js";
@@ -117,7 +118,11 @@ export async function createApp(config: Config, overrides: { mailer?: Mailer } =
 	const sizing = new SizingService(db, market);
 	const disclosures = new DisclosureService(db, ai, (user) => accounts.meterAiQuestion(user));
 	const community = new CommunityService(db, config.mode);
-	const news = new NewsService(db);
+	const news = new NewsService(
+		db,
+		undefined,
+		config.newsSources ? NEWS_FEEDS.filter((f) => config.newsSources?.includes(f.id)) : NEWS_FEEDS,
+	);
 	const funding = new FundingService(db);
 
 	for (const warning of config.warnings) logger.warn(warning);

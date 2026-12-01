@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { NewsMatcher, looksFinancial, nameAliases, subjectsOf } from "../src/analysis/newsMatch.js";
 import { scoreText, toneOf } from "../src/analysis/sentiment.js";
-import { type NewsFeed, canonicalUrl, parseFeed, urlHash } from "../src/markets/news.js";
+import { NEWS_FEEDS, type NewsFeed, canonicalUrl, parseFeed, urlHash } from "../src/markets/news.js";
 import { NewsService, describeTone } from "../src/services/newsService.js";
 import type { Database } from "../src/storage/database.js";
 import { dropTestDatabases, memoryDb, security, seed } from "./helpers.js";
@@ -231,6 +231,27 @@ describe("news service", () => {
 		assert.equal(apple.length, 1);
 		assert.ok(apple[0] && apple[0].sentiment < 0);
 		assert.equal(apple[0]?.source, "Yahoo Finance");
+	});
+
+	it("reads only the feeds an operator allows", async () => {
+		const read: string[] = [];
+		const only = NEWS_FEEDS.filter((f) => f.id === "nairametrics");
+		const svc = new NewsService(
+			db,
+			{
+				async feed(feed: NewsFeed) {
+					read.push(feed.id);
+					return [];
+				},
+				async yahoo() {
+					return [];
+				},
+			},
+			only,
+		);
+		const r = await svc.sync(NOW);
+		assert.deepEqual(read, ["nairametrics"]);
+		assert.equal(r.feeds.ok, 1);
 	});
 
 	it("summarises recent tone with a minimum number of stories", async () => {
