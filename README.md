@@ -106,11 +106,13 @@ Limits live in [`src/services/plans.ts`](src/services/plans.ts). A test keeps th
 
 | | |
 |---|---|
-| ![Stock panel: chart with the best buy-then-sell and the cheapest close so far, insider-backed BUY signal](docs/screenshots/stock-panel.webp) | ![Buy and sell signals grouped by evidence, with each rule's edge status](docs/screenshots/signals.webp) |
-| ![Hindsight: best trade and worst fall per window, and a "what did I miss?" check](docs/screenshots/hindsight.webp) | ![Naira reality for one stock: in dollars, in naira, after inflation, against a T-bill](docs/screenshots/naira-stock.webp) |
-| ![Naira reality card: dollar rate, inflation, 364-day T-bill](docs/screenshots/naira-reality.webp) | ![Best trades and drawdowns across a market](docs/screenshots/best-trades-scan.webp) |
-| ![NGX dividend calendar](docs/screenshots/dividends-ngx.webp) | ![Live public track record](docs/screenshots/track-record.webp) |
-| ![Dark theme, crypto stock panel](docs/screenshots/stock-panel-dark.webp) | ![Phone layout](docs/screenshots/mobile.webp) |
+| ![Dashboard: breadth, movers, signals and the portfolio](docs/screenshots/04-dashboard.png) | ![Buy and sell signals grouped by evidence, with each rule's edge status](docs/screenshots/06-signals.png) |
+| ![Stock panel: chart with the best buy-then-sell and the cheapest close so far](docs/screenshots/07-stock-panel.png) | ![Hindsight: best trade and worst fall per window, and a "what did I miss?" check](docs/screenshots/08-hindsight.png) |
+| ![Naira reality: dollar rate, inflation, 364-day T-bill](docs/screenshots/17-naira-reality.png) | ![Movers heatmap](docs/screenshots/05-movers-heatmap.png) |
+| ![US dividend calendar with buy-by dates](docs/screenshots/10-dividends-us.png) | ![News and community](docs/screenshots/11-news-and-community.png) |
+
+Every screen also exists in the dark theme ([docs/screenshots/dark](docs/screenshots/dark)), and there are ready-made
+ad images in [docs/screenshots/promo](docs/screenshots/promo).
 
 More in [docs/screenshots](docs/screenshots).
 
