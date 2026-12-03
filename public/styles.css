@@ -593,7 +593,7 @@ table.data tbody tr:focus-visible {
 table.data .sym b {
 	display: block;
 }
-table.data .sym span {
+table.data .sym > span {
 	color: var(--muted);
 	font-size: 12px;
 	max-width: 220px;
@@ -3039,4 +3039,26 @@ html {
 	align-items: center;
 	gap: 6px 8px;
 	margin: 0 0 12px;
+}
+
+/* ---------- Phone header: two rows instead of four ---------- */
+@media (max-width: 640px) {
+	/* The brand link opens the dashboard, and the track record is linked in the footer. */
+	.app-nav {
+		display: none;
+	}
+	.topbar-actions {
+		gap: 6px;
+	}
+	#sync span {
+		display: none;
+	}
+	.segmented button {
+		padding: 5px 11px;
+	}
+}
+@media (max-width: 520px) {
+	.brand span {
+		display: none;
+	}
 }
