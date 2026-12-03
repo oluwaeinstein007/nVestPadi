@@ -66,6 +66,14 @@ describe("confidence", () => {
 		assert.equal(estimateConfidence({ wins: 4, trades: 10 }, { wins: 220, trades: 500 }, none, 45).level, "low");
 	});
 
+	it("doesn't read a three-trade market record as 'never works'", () => {
+		// 0 wins in 3 market trades and 0 wins in 3 of its own used to give "0%, range 0-0%".
+		const c = estimateConfidence({ wins: 0, trades: 3 }, { wins: 0, trades: 3 }, none, 39);
+		assert.ok(c.probability > 20 && c.probability < 40, `p ${c.probability}`);
+		assert.ok(c.high > c.low, "a real range, not a point");
+		assert.equal(c.level, "low");
+	});
+
 	it("learns from live outcomes", () => {
 		const before = estimateConfidence(none, market, none, 45);
 		const after = estimateConfidence(none, market, { wins: 20, trades: 100 }, 45);
