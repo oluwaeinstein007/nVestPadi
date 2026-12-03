@@ -42,6 +42,12 @@ export interface Confidence {
 
 /** How many trades the market-wide record is worth when judging one security. */
 export const PRIOR_WEIGHT = 10;
+/**
+ * A market-wide record this thin is mostly noise: 0 wins in 3 trades must not read as "this rule never works". The
+ * record is blended with the random-entry rate as if that many extra trades had gone the random-entry way; with
+ * hundreds of trades behind it the blend barely moves anything.
+ */
+export const MARKET_SHRINK = 10;
 /** Live outcomes at which live results and the backtest weigh equally in the market starting point. */
 export const LIVE_HALF_WEIGHT = 50;
 /** z for a two-sided 90% range. */
@@ -54,7 +60,8 @@ export function estimateConfidence(
 	baseRatePct: number | null,
 ): Confidence {
 	const base = baseRatePct === null ? null : baseRatePct / 100;
-	const backtest = market.trades ? market.wins / market.trades : (base ?? 0.5);
+	const bar = base ?? 0.5;
+	const backtest = market.trades ? (market.wins + MARKET_SHRINK * bar) / (market.trades + MARKET_SHRINK) : bar;
 	const w = live.trades / (live.trades + LIVE_HALF_WEIGHT);
 	const prior = live.trades ? (1 - w) * backtest + w * (live.wins / live.trades) : backtest;
 	// With no market-wide evidence at all, the prior is just the random-entry rate and barely counts.
