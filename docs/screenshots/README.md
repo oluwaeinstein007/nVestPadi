@@ -34,6 +34,15 @@ For ads, social posts and the landing page there are ready-made 2880×1800 compo
 | 21  | [Mobile dashboard](21-mobile-dashboard.png)                    | The dashboard on a phone                                                                   |
 | 22  | [Mobile signals](22-mobile-signals.png)                        | Signals on a phone                                                                         |
 | 23  | [Mobile stock panel](23-mobile-stock-panel.png)                | The stock panel on a phone                                                                 |
+| 24  | [Sign up](24-sign-up.png)                                      | Free account, terms accepted, no card (cloud mode)                                         |
+| 25  | [Onboarding: market](25-onboarding-market.png)                 | Step 1: pick NGX, US stocks or crypto                                                      |
+| 26  | [Onboarding: watchlist](26-onboarding-watchlist.png)           | Step 2: tap a few stocks to watch                                                          |
+| 27  | [Onboarding: alerts](27-onboarding-alerts.png)                 | Step 3: email, Telegram and the daily digest                                               |
+| 28  | [Stock with a BUY signal](28-stock-buy-signal.png)             | Entry, stop, target, chance of profit and the rule's edge label, on one stock              |
+
+Shots 24-27 are of a new account created on a cloud-mode copy of the demo database (open sign-up). The demo server
+has placeholder mail and Telegram settings and no network, so the alerts step shows its configured state and nothing
+is ever sent. Shot 28 uses a stock with a live BUY signal and no named insider in its text (`BUY=WMT`).
 
 The live track-record page is not in the set: a demo database has only days of history, and a record that reads
 "0 of 1 finished" says nothing about the product. Capture it from a long-running install instead.
@@ -56,6 +65,13 @@ THEME=dark  node scripts/demo/screenshots.mjs
 # 3. ad-ready compositions (Pillow) and the landing-page pictures in public/img
 python3 scripts/demo/promo.py
 node scripts/demo/landing-images.mjs
+```
+
+Shots 24-27 need a cloud-mode server on a throwaway copy of the database (they create `ada@nvestpadi.test`):
+
+```bash
+APP_MODE=cloud APP_URL=http://localhost:3313 DATABASE_PATH=data/cloud.db pnpm nvest serve --port 3313
+THEME=light node scripts/demo/screenshots-signup.mjs   # and THEME=dark
 ```
 
 `ONLY=hindsight,heatmap` re-captures just the shots whose names contain those words. Each step logs its own
