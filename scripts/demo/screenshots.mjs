@@ -121,6 +121,16 @@ await b.goto("/app/settings", 3000);
 await ready(1500);
 await snap("20-settings", { view: true });
 
+// a stock with a live BUY signal: a taller window so the price, chart and the whole signal card fit
+const BUY = process.env.BUY ?? "WMT";
+await b.size(1440, 1240);
+await market("US");
+await b.goto(`/app#US:${BUY}`, 3000);
+await b.waitFor("#drawer-body .hs-table");
+await ready(1500);
+await snap("28-stock-buy-signal", { view: true });
+await b.size(1440, 900);
+
 await b.size(390, 844);
 await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await market("US");

@@ -40,6 +40,12 @@ SLIDES = [
     ("19-crypto-staking", "Crypto, with the yields spelled out", "Staking returns with the risks that come with them.", "top"),
 ]
 
+# added later, numbered after the mobile pair so the earlier file names stay put
+EXTRA = [
+    ("28-stock-buy-signal", "A plan for every signal, and an honest label", "Entry, stop, target and chance of profit, with 'no proven edge' said out loud.", "side"),
+    ("24-sign-up", "Free to start. No card required.", "Create an account and be set up in a minute.", "top"),
+]
+
 
 def font(path, size):
     return ImageFont.truetype(str(path), size)
@@ -147,6 +153,27 @@ def phones(left, right, t, out):
     print("promo", out.relative_to(ROOT))
 
 
+def steps(shots, t, out):
+    """The three onboarding steps side by side under a headline."""
+    img = backdrop(t)
+    d = ImageDraw.Draw(img)
+    brand(d, 140, 110, t)
+    d.text((140, 270), "Set up in under a minute", font=font(BOLD, 100), fill=t["ink"])
+    d.text((140, 400), "Pick your market, add a few stocks, choose where alerts go.", font=font(REG, 48), fill=t["muted"])
+    layers = []
+    for path in shots:
+        s = Image.open(path).convert("RGB")
+        layers.append(window(s, 1000, 760, t, radius=44))
+    total = sum(l.width - 2 * pad for l, pad in layers) + 70 * (len(layers) - 1)
+    x = (W - total) // 2
+    for layer, pad in layers:
+        inner = layer.height - 2 * pad
+        img.paste(layer, (x - pad, 520 + (H - 520 - inner) // 4 - pad), layer)
+        x += layer.width - 2 * pad + 70
+    img.save(out, optimize=True)
+    print("promo", out.relative_to(ROOT))
+
+
 def main():
     for name, t in THEMES.items():
         src = ROOT / ("dark" if name == "dark" else "")
@@ -155,6 +182,9 @@ def main():
         for n, (f, head, sub, layout) in enumerate(SLIDES, 1):
             slide(src / f"{f}.png", head, sub, layout, t, out_dir / f"{n:02d}-{f.split('-', 1)[1]}.png")
         phones(src / "21-mobile-dashboard.png", src / "23-mobile-stock-panel.png", t, out_dir / f"{len(SLIDES) + 1:02d}-mobile-pair.png")
+        for n, (f, head, sub, layout) in enumerate(EXTRA, len(SLIDES) + 2):
+            slide(src / f"{f}.png", head, sub, layout, t, out_dir / f"{n:02d}-{f.split('-', 1)[1]}.png")
+        steps([src / f"{n}.png" for n in ("25-onboarding-market", "26-onboarding-watchlist", "27-onboarding-alerts")], t, out_dir / f"{len(SLIDES) + 2 + len(EXTRA):02d}-onboarding-steps.png")
 
 
 if __name__ == "__main__":
